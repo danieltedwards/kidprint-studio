@@ -1,0 +1,33 @@
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+const url = 'file://' + process.cwd() + '/dist/kidprint.html';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+const errs = [];
+page.on('pageerror', e => errs.push('pageerror: ' + e.message));
+page.on('console', m => { if (m.type() === 'error') errs.push(m.type() + ': ' + m.text()); });
+const cdp = await page.context().newCDPSession(page);
+await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+let t = Date.now();
+await page.goto(url);
+await page.waitForSelector('.hero');
+console.log('load (4x slow CPU) ms', Date.now() - t);
+await page.click('text=Start from scratch'); await page.fill('.modal input', 'Mix'); await page.click('.modal >> text=OK');
+await page.waitForSelector('.designer canvas');
+for (const s of ['Block', 'Letters', 'Star', 'Gear', 'Heart']) { t = Date.now(); await page.click(`.pal[title=${s}]`); await page.waitForTimeout(50); console.log('add', s, Date.now() - t); }
+await page.setInputFiles('.pal.file input', '/tmp/dome.stl');
+await page.waitForTimeout(1500);
+await page.click('text=Hole');
+await page.waitForTimeout(500);
+await page.screenshot({ path: '/tmp/e1.png' });
+console.log(await page.evaluate(async () => { const r = indexedDB.open('kidprint'); await new Promise(x => r.onsuccess = x); const t = r.result.transaction('projects').objectStore('projects').getAll(); await new Promise(x => t.onsuccess = x); return JSON.stringify(t.result.map(p => p.objects.map(o => [o.type, o.pos.map(Math.round), o.hole]))); }));
+await page.click('text=Print it!');
+
+await page.waitForSelector('text=Make print file', { timeout: 30000 });
+t = Date.now();
+await page.click('text=Make print file');
+await page.waitForSelector('text=Save for SD card', { timeout: 300000 });
+console.log('slice (4x slow CPU) ms', Date.now() - t);
+await page.waitForTimeout(500);
+await page.screenshot({ path: '/tmp/e2.png' });
+console.log(errs.join('\n'));
+await browser.close();

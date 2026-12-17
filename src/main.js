@@ -1,0 +1,214 @@
+import './style.css';
+import Module from 'manifold-3d/manifold.js';
+import wasmBinary from 'manifold-3d/manifold.wasm';
+import workerSource from 'worker-source';
+import { initShapes } from './shapes.js';
+import { initScene, newObject } from './scene.js';
+import { TEMPLATES } from './templates.js';
+import { openDesigner } from './designer.js';
+import { openPrint } from './printpage.js';
+import { LEARN } from './learn.js';
+import { h, toast, modal, download, fmtDate, ask } from './ui.js';
+import * as S from './store.js';
+import * as OP from './octoprint.js';
+import { defaultSettings } from './slicer.js';
+
+const app = document.getElementById('app');
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+// stop pinch-zooming the whole page on iPad (the 3D view has its own pinch zoom)
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('dblclick', (e) => { if (!e.target.closest('input,textarea')) e.preventDefault(); }, { passive: false });
+let cleanup = null;
+
+// ---------- slicing worker ----------
+let worker, jobId = 0; const jobs = {};
+function getWorker() {
+  if (worker) return worker;
+  worker = new Worker(URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' })));
+  worker.postMessage({ type: 'init', wasmBinary: wasmBinary.slice() });
+  worker.onmessage = (e) => {
+    const j = jobs[e.data.id]; if (!j) return;
+    if (e.data.progress != null) j.progress(e.data.progress);
+    else { delete jobs[e.data.id]; e.data.error ? j.reject(new Error(e.data.error)) : j.resolve(e.data.result); }
+  };
+  return worker;
+}
+function sliceInWorker(mesh, settings, progress) {
+  return new Promise((resolve, reject) => {
+    const id = ++jobId; jobs[id] = { resolve, reject, progress };
+    getWorker().postMessage({ type: 'slice', id, mesh, settings });
+  });
+}
+
+// ---------- pages ----------
+function nav(hash) { if (location.hash === hash) route(); else location.hash = hash; }
+
+async function route() {
+  if (cleanup) { const c = cleanup; cleanup = null; await c(); }
+  const [, page, id] = (location.hash || '#/').split('/');
+  window.scrollTo(0, 0);
+  try {
+    if (page === 'design') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openDesigner(app, p, nav); }
+    else if (page === 'print') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openPrint(app, p, nav, sliceInWorker); }
+    else if (page === 'learn') learnPage(id);
+    else if (page === 'settings') await settingsPage();
+    else if (page === 'printer') cleanup = await printerPage();
+    else await dashboard();
+  } catch (e) { console.error(e); app.replaceChildren(h('div', { class: 'page' }, h('h2', {}, 'Oops, something went wrong.'), h('pre', {}, String(e.stack || e)), h('button', { class: 'btn', onclick: () => nav('#/') }, 'Home'))); }
+}
+
+function topbar(active) {
+  const link = (hash, label, key) => h('a', { href: hash, class: 'nav' + (active === key ? ' on' : '') }, label);
+  return h('header', { class: 'top' }, h('div', { class: 'logo' }, '🧊 KidPrint Studio'),
+    h('nav', {}, link('#/', '🏠 Home', 'home'), link('#/learn', '📘 Learn', 'learn'), link('#/printer', '🖨️ Printer', 'printer'), link('#/settings', '⚙ Grown-ups', 'settings')));
+}
+
+async function createProject(name, template) {
+  const t = TEMPLATES.find(x => x.id === template);
+  const p = { id: 'p' + Date.now().toString(36), name, template: t?.id || null, objects: t ? t.build() : [], created: Date.now() };
+  await S.saveProject(p); nav('#/design/' + p.id);
+}
+
+async function dashboard() {
+  const projects = await S.listProjects();
+  const maker = (await S.getKV('makerName')) || '';
+  const hello = h('h1', {}, maker ? `Hi, ${maker}! What will you make today?` : 'Hi, Maker! What will you make today?');
+  const card = (p) => h('div', { class: 'card proj' },
+    h('button', { class: 'thumb', onclick: () => nav('#/design/' + p.id) }, p.thumb ? h('img', { src: p.thumb, alt: '' }) : h('span', { class: 'ph' }, '🧊')),
+    h('div', { class: 'card-body' }, h('b', {}, p.name), h('small', {}, 'Changed ' + fmtDate(p.updated)),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small', onclick: () => nav('#/design/' + p.id) }, 'Open'),
+        h('button', { class: 'btn small ghost', title: 'Make a copy', onclick: async () => { const c = { ...structuredClone(p), id: 'p' + Date.now().toString(36), name: p.name + ' copy' }; await S.saveProject(c); route(); } }, '⧉'),
+        h('button', { class: 'btn small ghost', title: 'Delete', onclick: async () => { if ((await modal('Delete "' + p.name + '"?', h('p', {}, 'This cannot be undone.'), [{ label: 'Keep it', class: 'btn ghost', value: 0 }, { label: 'Delete', class: 'btn danger', value: 1 }])) === 1) { await S.deleteProject(p.id); route(); } } }, '🗑'))));
+  app.replaceChildren(topbar('home'), h('main', { class: 'page' },
+    h('div', { class: 'hero' }, hello,
+      h('button', { class: 'link', onclick: async () => { const n = await ask('What is your name?', 'Your name', maker); if (n != null) { await S.setKV('makerName', n.trim()); route(); } } }, maker ? 'Change name' : 'Tell me your name')),
+    (S.onPi && !(await S.piSyncReady())) ? h('div', { class: 'warn-box warn' }, '👋 Grown-ups: open ', h('a', { href: '#/settings' }, '⚙ Grown-ups'), ' and paste the OctoPrint API key, so projects are saved on the Pi and prints can be sent.') : '',
+    (isIOS && !standalone) ? h('div', { class: 'warn-box' }, '📱 Tip: tap the Share button, then "Add to Home Screen". KidPrint opens like an app, and iPadOS keeps its saved projects.') : '',
+    h('h2', {}, '📁 My projects'),
+    h('div', { class: 'cards' },
+      h('button', { class: 'card new', onclick: async () => { const n = await ask('New project', 'What are you making?', 'My Invention'); if (n) createProject(n, null); } }, h('span', { class: 'plus' }, '+'), h('b', {}, 'Start from scratch')),
+      projects.map(card)),
+    h('h2', {}, '🔬 STEM projects to try'),
+    h('p', { class: 'muted' }, 'Each one comes with a mini lesson and a challenge. You can change anything you want!'),
+    h('div', { class: 'cards' }, TEMPLATES.map(t => h('button', { class: 'card tpl', onclick: () => createProject(t.title, t.id) },
+      h('div', { class: 'tpl-ico' }, t.emoji), h('b', {}, t.title), h('span', { class: 'badge ' + t.subject.toLowerCase() }, t.subject),
+      h('small', {}, t.blurb), h('small', { class: 'muted' }, '⏱ about ' + t.time + ' to print', ' · ', '★'.repeat(t.level))))),
+    h('h2', {}, '📘 Learn'),
+    h('div', { class: 'cards' }, Object.entries(LEARN).map(([k, l]) => h('a', { class: 'card learn', href: '#/learn/' + k }, h('div', { class: 'tpl-ico' }, l.emoji), h('b', {}, l.title), h('small', {}, l.blurb))))));
+}
+
+function learnPage(id) {
+  const l = LEARN[id];
+  if (!l) {
+    app.replaceChildren(topbar('learn'), h('main', { class: 'page' }, h('h1', {}, '📘 Learn'),
+      h('div', { class: 'cards' }, Object.entries(LEARN).map(([k, x]) => h('a', { class: 'card learn', href: '#/learn/' + k }, h('div', { class: 'tpl-ico' }, x.emoji), h('b', {}, x.title), h('small', {}, x.blurb))))));
+    return;
+  }
+  app.replaceChildren(topbar('learn'), h('main', { class: 'page article' }, h('a', { href: '#/learn', class: 'link' }, '⬅ All lessons'), h('h1', {}, l.emoji + ' ' + l.title), h('div', { html: l.html })));
+}
+
+async function settingsPage() {
+  const s = { ...defaultSettings(), ...(await S.getKV('printSettings')) };
+  const op = (await S.getKV('octoprint')) || { url: S.onPi ? location.origin : 'http://octopi.local', apiKey: '' };
+  const num = (k, label, unit) => h('label', { class: 'field' }, h('span', { class: 'lbl' }, label, h('small', {}, ' ' + unit)), h('input', { class: 'input', type: 'number', value: s[k], onchange: (e) => (s[k] = +e.target.value) }));
+  const status = h('div', { class: 'muted' });
+  const url = h('input', { class: 'input', value: op.url, placeholder: 'http://octopi.local' });
+  const key = h('input', { class: 'input', value: op.apiKey, type: 'password', placeholder: 'OctoPrint application key' });
+  const fileIn = h('input', { type: 'file', accept: '.json', style: { display: 'none' }, onchange: importBackup });
+  app.replaceChildren(topbar('settings'), h('main', { class: 'page narrow' },
+    h('h1', {}, '⚙ Grown-up settings'),
+    h('section', { class: 'panel' }, h('h2', {}, 'Printer: Sovol SV06'),
+      h('p', { class: 'muted' }, 'Defaults are for PLA on the SV06 (220 × 220 × 250 mm bed, 0.4 mm nozzle, direct drive).'),
+      h('div', { class: 'grid2' }, num('nozzleTemp', 'Nozzle temperature', '°C'), num('firstLayerNozzle', 'First layer nozzle', '°C'), num('bedTemp', 'Bed temperature', '°C'), num('filamentCostPerKg', 'Filament cost', '$ per kg'),
+        num('speedOuter', 'Outer wall speed', 'mm/s'), num('speedWall', 'Inner wall speed', 'mm/s'), num('speedInfill', 'Infill speed', 'mm/s'), num('speedFirst', 'First layer speed', 'mm/s')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.levelEachPrint, onchange: (e) => (s.levelEachPrint = e.target.checked) }),
+        ' Probe the bed before every print (G29). Turn off to use the mesh saved on the printer (M420 S1) and start faster.'),
+      h('button', { class: 'btn', onclick: async () => { await S.setKV('printSettings', s); toast('Saved printer settings', 'good'); } }, 'Save printer settings')),
+    h('section', { class: 'panel' }, h('h2', {}, 'Wireless printing (Raspberry Pi + OctoPrint)'),
+      h('p', { class: 'muted' }, 'Not set up yet? Follow the ', h('a', { href: '#/learn/pi' }, 'Raspberry Pi project guide'), ' together. Until then, use "Save for SD card".'),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'OctoPrint address'), url),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'API key'), key),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: async () => { await S.setKV('octoprint', { url: url.value.trim(), apiKey: key.value.trim() }); toast('Saved', 'good'); if (S.onPi) S.listProjects(); } }, 'Save'),
+        h('button', { class: 'btn ghost', onclick: async () => {
+          status.textContent = 'Checking…';
+          try { const v = await OP.version({ url: url.value, apiKey: key.value }); status.textContent = '✅ Connected to OctoPrint ' + (v.server || ''); }
+          catch (e) { status.textContent = '❌ Could not connect (' + e.message + '). Check the address and the API key. If this app is not opened from the Pi, "Allow Cross Origin (CORS)" must be on in OctoPrint\u2019s API settings.'; }
+        } }, 'Test connection')), status),
+    h('section', { class: 'panel' }, h('h2', {}, 'Backup'),
+      h('p', { class: 'muted' }, S.onPi ? 'Projects are saved on this iPad and copied to the Raspberry Pi whenever the API key above is filled in. You can also download a backup file.' : 'Projects are saved inside this browser on this device. Make a backup file now and then. Restoring it on the Pi copy of the app moves the projects there.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: exportBackup }, '⬇ Download backup'), h('button', { class: 'btn ghost', onclick: () => fileIn.click() }, '⬆ Restore backup'), fileIn))));
+}
+
+async function exportBackup() {
+  const projects = await S.listProjects();
+  const meshIds = new Set(projects.flatMap(p => p.objects.filter(o => o.type === 'mesh').map(o => o.params.meshId)));
+  const meshes = {};
+  for (const id of meshIds) { const m = await S.getMesh(id); if (m) meshes[id] = { verts: Array.from(m.verts), tris: Array.from(m.tris) }; }
+  download('kidprint-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify({ app: 'kidprint', version: 1, projects, meshes }), 'application/json');
+}
+async function importBackup(e) {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    for (const [id, m] of Object.entries(data.meshes || {})) await S.saveMesh(id, { verts: new Float32Array(m.verts), tris: new Uint32Array(m.tris) });
+    for (const p of data.projects || []) await S.saveProject(p);
+    toast(`Restored ${data.projects.length} projects`, 'good');
+  } catch (err) { toast('That file is not a KidPrint backup', 'bad'); }
+}
+
+async function printerPage() {
+  const op = (await S.getKV('octoprint')) || {};
+  if (S.onPi && !op.url) op.url = location.origin;
+  const box = h('div', {});
+  app.replaceChildren(topbar('printer'), h('main', { class: 'page' }, h('h1', {}, '🖨️ Printer'), box));
+  if (!op.url || !op.apiKey) {
+    box.append(h('div', { class: 'panel' }, h('h2', {}, 'Printing with the SD card'),
+      h('ol', { class: 'big-list' }, h('li', {}, 'Open your project and press 🖨️ Print it!'), h('li', {}, 'Press ✨ Make print file, then 💾 Save for SD card.'), h('li', {}, 'Open Files → Downloads and copy the .gcode file onto the microSD card. On this iPad, plug in a Lightning to SD card reader with the microSD in an SD adapter.'), h('li', {}, 'Put the card in the printer, turn the knob to pick your file, and press it to start.')),
+      h('p', {}, 'Want to print without the SD card and watch with a camera? Build the ', h('a', { href: '#/learn/pi' }, 'Raspberry Pi printer helper'), ' together!')));
+    return null;
+  }
+  const cam = h('img', { class: 'cam', src: OP.webcamUrl(op), alt: 'Printer camera', onerror: (e) => { e.target.replaceWith(h('div', { class: 'cam none' }, '📷 No camera found')); } });
+  const info = h('div', { class: 'panel' }, 'Connecting…');
+  box.append(h('div', { class: 'printer-grid' }, cam, info));
+  let stop = false, timer = 0;
+  async function tick() {
+    if (stop) return;
+    try {
+      const [p, j] = await Promise.all([OP.printer(op).catch(() => null), OP.job(op)]);
+      const t = p?.temperature || {};
+      const prog = j.progress?.completion || 0;
+      const left = j.progress?.printTimeLeft;
+      info.replaceChildren(
+        h('h2', {}, j.state || 'Unknown'),
+        j.job?.file?.name ? h('p', {}, '📄 ', j.job.file.name) : '',
+        h('div', { class: 'progress big' }, h('div', { class: 'fill', style: { width: prog.toFixed(1) + '%' } })),
+        h('p', {}, `${prog.toFixed(0)}% done` + (left ? ` · about ${Math.round(left / 60)} min left` : '')),
+        h('div', { class: 'stats' },
+          h('div', { class: 'stat' }, h('div', { class: 'ico' }, '🔥'), h('b', {}, `${Math.round(t.tool0?.actual ?? 0)}°C`), h('small', {}, `nozzle (target ${Math.round(t.tool0?.target ?? 0)}°C)`)),
+          h('div', { class: 'stat' }, h('div', { class: 'ico' }, '🟫'), h('b', {}, `${Math.round(t.bed?.actual ?? 0)}°C`), h('small', {}, `bed (target ${Math.round(t.bed?.target ?? 0)}°C)`))),
+        h('p', { class: 'muted small' }, 'Science fact: PLA plastic melts at about 180°C. Water boils at 100°C, so the nozzle is about twice as hot as boiling water. Never touch it!'),
+        h('div', { class: 'row' },
+          /Offline|Closed/i.test(j.state || '') ? h('button', { class: 'btn', onclick: () => OP.connect(op).then(tick) }, '🔌 Connect to printer') : '',
+          /Printing|Paused|Pausing/.test(j.state || '') ? h('button', { class: 'btn ghost', onclick: () => OP.pause(op).then(tick) }, /Paused/.test(j.state) ? '▶ Resume' : '⏸ Pause') : '',
+          /Printing|Paused/.test(j.state || '') ? h('button', { class: 'btn danger', onclick: async () => { if ((await modal('Stop this print?', h('p', {}, 'The print cannot be continued after stopping.'), [{ label: 'Keep printing', class: 'btn ghost', value: 0 }, { label: 'Stop', class: 'btn danger', value: 1 }])) === 1) OP.cancel(op).then(tick); } }, '⏹ Stop') : ''));
+    } catch (e) {
+      info.replaceChildren(h('h2', {}, '😴 Can\u2019t reach the printer helper'), h('p', { class: 'muted' }, 'Is the Raspberry Pi turned on and on the same Wi-Fi? (' + e.message + ')'));
+    }
+    timer = setTimeout(tick, 3000);
+  }
+  tick();
+  return () => { stop = true; clearTimeout(timer); cam.src = ''; };
+}
+
+// ---------- start ----------
+(async () => {
+  app.replaceChildren(h('div', { class: 'loading' }, '🧊 Loading KidPrint Studio…'));
+  const wasm = await Module({ wasmBinary: wasmBinary.slice() });
+  wasm.setup(); initShapes(wasm); initScene(wasm);
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+  window.addEventListener('hashchange', route);
+  route();
+})();

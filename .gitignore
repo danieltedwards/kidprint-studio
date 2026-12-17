@@ -1,0 +1,5 @@
+node_modules/
+dist/
+plugin/octoprint_kidprint/static/
+*.egg-info/
+__pycache__/

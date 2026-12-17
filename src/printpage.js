@@ -1,0 +1,147 @@
+// Print page: turn a design into G-code for the SV06, preview the layers, then
+// save it for the SD card or send it to OctoPrint.
+import { getViewer, makeStage, meshToGeometry } from './viewer.js';
+import { QUALITY, defaultSettings } from './slicer.js';
+import { designMesh } from './designer.js';
+import { h, toast, download, safeName } from './ui.js';
+import { getKV, setKV, saveProject } from './store.js';
+import { toSTL } from './stl.js';
+import * as OP from './octoprint.js';
+
+const TYPE_COLORS = { 1: 0xff5a5f, 2: 0xffb703, 3: 0x4f8cff, 4: 0x9aa4b5, 5: 0x3ccf7a };
+const STRENGTH = [
+  { v: 10, label: 'Light', note: 'Uses the least plastic. Good for toys and decorations.' },
+  { v: 20, label: 'Normal', note: 'Strong enough for most things.' },
+  { v: 40, label: 'Strong', note: 'For gears, parts that get pushed or pulled, and bridges.' },
+  { v: 100, label: 'Solid', note: 'Completely filled. Heavy and slow, but very strong.' },
+];
+
+export async function openPrint(root, project, nav, sliceInWorker) {
+  const V = getViewer(); const { THREE } = V;
+  const stage = makeStage(THREE);
+  const settings = { ...defaultSettings(), ...(await getKV('printSettings')), ...(project.print || {}) };
+  const op = (await getKV('octoprint')) || {};
+  if (!op.url && /\/plugin\/kidprint/.test(location.pathname)) op.url = location.origin;
+  let result = null, mesh = null;
+
+  const view = h('div', { class: 'viewport' });
+  const layerSlider = h('input', { type: 'range', class: 'layer-slider', min: 0, max: 0, value: 0, disabled: true });
+  const layerLbl = h('div', { class: 'layer-lbl' }, '');
+  const panel = h('div', { class: 'side print-side' });
+  root.replaceChildren(h('div', { class: 'designer' },
+    h('header', { class: 'bar' },
+      h('button', { class: 'btn ghost', onclick: () => nav('#/design/' + project.id) }, '⬅ Back to design'),
+      h('div', { class: 'proj-name static' }, '🖨️ Print: ' + project.name), h('div', { class: 'grow' }),
+      h('div', { class: 'steps' }, h('span', { class: 'st on' }, '1 Design'), h('span', { class: 'st on' }, '2 Slice'), h('span', { class: 'st' }, '3 Print'))),
+    h('div', { class: 'work print' }, h('div', { class: 'view-wrap' }, view, h('div', { class: 'layer-box' }, layerLbl, layerSlider),
+      h('div', { class: 'legend' }, [['Outer wall', 1], ['Inner wall', 2], ['Top & bottom', 3], ['Infill', 5], ['Skirt/brim', 4]].map(([l, t]) => h('span', {}, h('i', { style: { background: '#' + TYPE_COLORS[t].toString(16).padStart(6, '0') } }), l)))), panel)));
+  V.mount(view, stage);
+
+  // show the solid model first
+  try { mesh = await designMesh(project); } catch (e) { console.error(e); }
+  if (!mesh) { panel.replaceChildren(h('p', {}, 'This design has nothing solid to print yet.')); return () => V.unmount(); }
+  const geo = meshToGeometry(THREE, { vertProperties: mesh.verts, triVerts: mesh.tris, numProp: 3 });
+  geo.computeBoundingBox(); const bb = geo.boundingBox; const ctr = bb.getCenter(new THREE.Vector3());
+  geo.translate(-ctr.x, -ctr.y, -bb.min.z);
+  const solid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x4f8cff, flatShading: true, roughness: 0.6 }));
+  stage.add(solid);
+  const size = bb.getSize(new THREE.Vector3());
+  V.view('iso', Math.max(size.x, size.y, size.z));
+  let paths = null;
+
+  function showLayers(upto) {
+    if (!result) return;
+    if (paths) { stage.remove(paths); paths.geometry.dispose(); }
+    const pos = [], col = [];
+    const c = new THREE.Color();
+    for (let i = 0; i <= upto; i++) {
+      const L = result.layers[i], z = L.z, s = L.segs, top = i === upto;
+      for (let k = 0; k < s.length; k += 5) {
+        const t = s[k + 4]; if (!t) continue;
+        c.setHex(TYPE_COLORS[t]); if (!top) c.multiplyScalar(0.55);
+        pos.push(s[k] - 110, s[k + 1] - 110, z, s[k + 2] - 110, s[k + 3] - 110, z);
+        col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    paths = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true }));
+    stage.add(paths);
+    const L = result.layers[upto];
+    layerLbl.textContent = `Layer ${upto + 1} of ${result.layers.length} · ${L.z.toFixed(2)} mm up`;
+    V.redraw();
+  }
+  layerSlider.addEventListener('input', () => showLayers(+layerSlider.value));
+
+  async function runSlice() {
+    project.print = { quality: settings.quality, infill: settings.infill, brim: settings.brim };
+    await setKV('printSettings', settings); await saveProject(project);
+    const bar = h('div', { class: 'progress' }, h('div', { class: 'fill' }));
+    panel.replaceChildren(h('h3', {}, '🔪 Slicing into layers…'), bar, h('p', { class: 'muted' }, 'The slicer cuts your design into hundreds of thin layers, then plans the path the nozzle will draw on each one.'));
+    try {
+      result = await sliceInWorker(mesh, settings, (p) => (bar.firstChild.style.width = Math.round(p * 100) + '%'));
+    } catch (e) { console.error(e); panel.replaceChildren(h('p', { class: 'bad' }, 'Oops! Slicing failed: ' + e.message), h('button', { class: 'btn', onclick: renderSettings }, 'Back')); return; }
+    solid.visible = false;
+    layerSlider.max = result.layers.length - 1; layerSlider.value = result.layers.length - 1; layerSlider.disabled = false;
+    showLayers(result.layers.length - 1);
+    renderResult();
+  }
+
+  function renderSettings() {
+    solid.visible = true; if (paths) paths.visible = false; layerSlider.disabled = true; layerLbl.textContent = ''; V.redraw();
+    const strength = STRENGTH.reduce((a, b) => Math.abs(b.v - settings.infill) < Math.abs(a.v - settings.infill) ? b : a);
+    panel.replaceChildren(
+      h('h3', {}, 'How should it print?'),
+      h('p', { class: 'muted' }, `Your design is ${size.x.toFixed(0)} × ${size.y.toFixed(0)} × ${size.z.toFixed(0)} mm.`),
+      h('h4', {}, 'Quality'),
+      h('div', { class: 'choices' }, Object.entries(QUALITY).map(([k, q]) => h('button', { class: 'choice' + (settings.quality === k ? ' on' : ''), onclick: () => { settings.quality = k; renderSettings(); } }, h('b', {}, q.label), h('small', {}, `${q.layer} mm layers`)))),
+      h('h4', {}, 'Strength (infill)'),
+      h('div', { class: 'choices' }, STRENGTH.map(s => h('button', { class: 'choice' + (strength === s ? ' on' : ''), onclick: () => { settings.infill = s.v; renderSettings(); } }, h('b', {}, s.label), h('small', {}, s.v + '%')))),
+      h('p', { class: 'muted' }, strength.note + ' The inside of a print is mostly air, filled with a criss-cross pattern called infill.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.brim, onchange: (e) => (settings.brim = e.target.checked) }), ' Brim: add a wide flat edge so tall or tiny things stick to the bed'),
+      h('button', { class: 'btn big go full', onclick: runSlice }, '✨ Make print file'),
+      h('details', { class: 'adv' }, h('summary', {}, 'For grown-ups'),
+        h('p', { class: 'muted' }, 'Want to use another slicer like Cura, PrusaSlicer or OrcaSlicer? Download the model as an STL file.'),
+        h('button', { class: 'btn ghost', onclick: () => download(safeName(project.name) + '.stl', toSTL(mesh.verts, mesh.tris, project.name)) }, '⬇ Download STL')));
+  }
+
+  function renderResult() {
+    const st = result.stats;
+    const errs = result.warnings.filter(w => w.level === 'error');
+    // A secure (https) page can't talk to the Pi's plain http address, so only the Pi copy sends wirelessly.
+    const blocked = location.protocol === 'https:' && /^http:/.test(OP.base(op));
+    const canSend = op.url && op.apiKey && !blocked;
+    const fname = safeName(project.name) + '.gcode';
+    panel.replaceChildren(
+      h('h3', {}, errs.length ? '⚠️ Almost ready' : '🎉 Ready to print!'),
+      result.warnings.map(w => h('div', { class: 'warn-box ' + w.level }, w.text)),
+      h('div', { class: 'stats' },
+        stat('⏱', st.minutes >= 60 ? `${Math.floor(st.minutes / 60)} h ${st.minutes % 60} min` : `${st.minutes} min`, 'print time'),
+        stat('🧵', `${st.meters} m`, `of plastic (${st.grams} g)`),
+        stat('🍰', st.layers, 'layers'),
+        stat('💲', '$' + st.cost.toFixed(2), 'plastic cost')),
+      h('p', { class: 'fact' }, `Fun fact: each layer is ${st.layerHeight} mm thick. A sheet of paper is about 0.1 mm, so each layer is as thin as ${Math.round(st.layerHeight / 0.1)} sheets of paper! Drag the slider to watch your design get built up layer by layer.`),
+      h('h4', {}, 'Send it to the printer'),
+      h('button', { class: 'btn big full', onclick: () => { download(fname, result.gcode, 'text/plain'); toast('Saved! Copy ' + fname + ' to the SD card.'); } }, '💾 Save for SD card'),
+      h('p', { class: 'muted small' }, 'It goes to Files → Downloads. Copy it to the printer\u2019s microSD card (on iPad: a Lightning to SD card reader), put the card in the printer, and pick it with the knob.'),
+      h('button', { class: 'btn big go full', disabled: !canSend, title: canSend ? '' : 'Set up the Raspberry Pi first (Grown-up settings)', onclick: () => send(fname, true) }, '📡 Send to printer & start'),
+      canSend ? h('button', { class: 'btn ghost full', onclick: () => send(fname, false) }, 'Send to printer, start later') : h('p', { class: 'muted small' }, blocked ? 'To print over Wi-Fi, open KidPrint from the Pi: http://octopi.local/plugin/kidprint/' : 'Wireless printing turns on after the Raspberry Pi is set up. See Grown-up settings.'),
+      h('button', { class: 'btn ghost full', onclick: renderSettings }, '⚙ Change settings'));
+  }
+  const stat = (ico, val, lbl) => h('div', { class: 'stat' }, h('div', { class: 'ico' }, ico), h('b', {}, String(val)), h('small', {}, lbl));
+
+  async function send(fname, start) {
+    try {
+      toast('Sending to the printer…');
+      await OP.upload(op, fname, result.gcode, start);
+      toast(start ? 'Printing! 🎉 Watch it on the Printer page.' : 'Sent! Start it from the Printer page.', 'good');
+      if (start) nav('#/printer');
+    } catch (e) {
+      console.error(e);
+      toast('Could not reach the printer: ' + e.message + '. Is the Pi turned on?', 'bad');
+    }
+  }
+
+  renderSettings();
+  return () => { if (paths) paths.geometry.dispose(); geo.dispose(); V.unmount(); };
+}

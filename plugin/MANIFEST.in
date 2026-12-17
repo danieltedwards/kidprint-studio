@@ -1,0 +1,2 @@
+recursive-include octoprint_kidprint/static *
+recursive-include octoprint_kidprint/templates *
