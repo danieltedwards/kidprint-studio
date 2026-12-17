@@ -6,8 +6,8 @@ export const LEARN = {
 <p>A 3D printer is a robot that draws with melted plastic. It draws one flat layer, moves up a tiny bit, and draws the next layer on top. After hundreds of layers, you have a 3D object!</p>
 <h3>The parts of your Sovol SV06</h3>
 <ul>
-<li><b>Filament:</b> plastic string on a spool. We use <b>PLA</b>, which is made from plants like corn.</li>
-<li><b>Hotend and nozzle:</b> heats the plastic to about 205°C and squeezes it out of a hole only 0.4 mm wide. That's thinner than a pencil line!</li>
+<li><b>Filament:</b> plastic string on a spool. We use <b>matte PLA</b>, which is made from plants like corn. Matte means it isn't shiny.</li>
+<li><b>Hotend and nozzle:</b> heats the plastic to about 215°C and squeezes it out of a hole only 0.4 mm wide. That's thinner than a pencil line!</li>
 <li><b>Bed:</b> the flat plate your print sticks to. It gets warm (60°C) to help the plastic stick.</li>
 <li><b>Motors:</b> move the nozzle left and right (X), the bed forward and back (Y), and the nozzle up (Z).</li>
 </ul>
@@ -19,7 +19,7 @@ export const LEARN = {
     emoji: '🦺', title: 'Safety rules', blurb: 'The printer gets HOT. Read this first!',
     html: `
 <ol class="big-list">
-<li>🔥 <b>Never touch the nozzle.</b> It's about 205°C, twice as hot as boiling water.</li>
+<li>🔥 <b>Never touch the nozzle.</b> It's about 215°C, more than twice as hot as boiling water.</li>
 <li>🟫 <b>The bed is hot too</b> (60°C). Wait for it to cool before taking your print off.</li>
 <li>✋ <b>Keep hands out while it moves.</b> Motors are strong and don't know you're there.</li>
 <li>🧑‍🔧 <b>A grown-up starts every print</b> and stays nearby, especially for the first layer.</li>
@@ -70,7 +70,7 @@ export const LEARN = {
     html: `
 <ol class="big-list">
 <li><b>Check it over.</b> Tighten the belts (they should twang, not flop), check the eccentric nuts on the wheels (no wobble), and clean the bed with dish soap and water.</li>
-<li><b>Load PLA.</b> Heat the nozzle to 205°C from the printer menu, cut the filament end at an angle, and feed it in until plastic comes out the nozzle.</li>
+<li><b>Load PLA.</b> Heat the nozzle to 215°C from the printer menu, cut the filament end at an angle, and feed it in until plastic comes out the nozzle.</li>
 <li><b>Level the bed.</b> The SV06 has an automatic bed probe. Run the leveling from the menu, then set the <b>Z offset</b> with a sheet of paper: you should feel slight drag at the nozzle.</li>
 <li><b>Test print.</b> Make the <i>Name Keychain</i> project and watch the first layer. Lines should be slightly squished and touch each other. If they're round and don't stick, lower the Z offset. If the nozzle scrapes, raise it.</li>
 <li><b>Glue stick</b> helps if prints come loose.</li>

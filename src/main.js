@@ -11,7 +11,7 @@ import { LEARN } from './learn.js';
 import { h, toast, modal, download, fmtDate, ask } from './ui.js';
 import * as S from './store.js';
 import * as OP from './octoprint.js';
-import { defaultSettings } from './slicer.js';
+import { defaultSettings, MATERIALS } from './slicer.js';
 
 const app = document.getElementById('app');
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -120,7 +120,9 @@ async function settingsPage() {
   app.replaceChildren(topbar('settings'), h('main', { class: 'page narrow' },
     h('h1', {}, '⚙ Grown-up settings'),
     h('section', { class: 'panel' }, h('h2', {}, 'Printer: Sovol SV06'),
-      h('p', { class: 'muted' }, 'Defaults are for PLA on the SV06 (220 × 220 × 250 mm bed, 0.4 mm nozzle, direct drive).'),
+      h('p', { class: 'muted' }, 'Defaults are for Matte PLA on the SV06 (220 × 220 × 250 mm bed, 0.4 mm nozzle, direct drive). Picking a plastic fills in its temperatures; you can still fine-tune them.'),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Plastic'), h('select', { class: 'input', onchange: async (e) => { Object.assign(s, { material: e.target.value }, MATERIALS[e.target.value]); await S.setKV('printSettings', s); settingsPage(); } },
+        Object.entries(MATERIALS).map(([k, m]) => h('option', { value: k, selected: s.material === k }, `${m.label} (${m.nozzleTemp}°C nozzle, ${m.bedTemp}°C bed)`)))),
       h('div', { class: 'grid2' }, num('nozzleTemp', 'Nozzle temperature', '°C'), num('firstLayerNozzle', 'First layer nozzle', '°C'), num('bedTemp', 'Bed temperature', '°C'), num('filamentCostPerKg', 'Filament cost', '$ per kg'),
         num('speedOuter', 'Outer wall speed', 'mm/s'), num('speedWall', 'Inner wall speed', 'mm/s'), num('speedInfill', 'Infill speed', 'mm/s'), num('speedFirst', 'First layer speed', 'mm/s')),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.levelEachPrint, onchange: (e) => (s.levelEachPrint = e.target.checked) }),

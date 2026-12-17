@@ -1,7 +1,7 @@
 // Print page: turn a design into G-code for the SV06, preview the layers, then
 // save it for the SD card or send it to OctoPrint.
 import { getViewer, makeStage, meshToGeometry } from './viewer.js';
-import { QUALITY, defaultSettings } from './slicer.js';
+import { QUALITY, MATERIALS, defaultSettings } from './slicer.js';
 import { designMesh } from './designer.js';
 import { h, toast, download, safeName } from './ui.js';
 import { getKV, setKV, saveProject } from './store.js';
@@ -93,6 +93,8 @@ export async function openPrint(root, project, nav, sliceInWorker) {
     panel.replaceChildren(
       h('h3', {}, 'How should it print?'),
       h('p', { class: 'muted' }, `Your design is ${size.x.toFixed(0)} × ${size.y.toFixed(0)} × ${size.z.toFixed(0)} mm.`),
+      h('h4', {}, 'Plastic'),
+      h('div', { class: 'choices' }, Object.entries(MATERIALS).map(([k, m]) => h('button', { class: 'choice' + (settings.material === k ? ' on' : ''), onclick: () => { Object.assign(settings, { material: k }, MATERIALS[k]); renderSettings(); } }, h('b', {}, m.label), h('small', {}, `${m.nozzleTemp}°C nozzle`)))),
       h('h4', {}, 'Quality'),
       h('div', { class: 'choices' }, Object.entries(QUALITY).map(([k, q]) => h('button', { class: 'choice' + (settings.quality === k ? ' on' : ''), onclick: () => { settings.quality = k; renderSettings(); } }, h('b', {}, q.label), h('small', {}, `${q.layer} mm layers`)))),
       h('h4', {}, 'Strength (infill)'),

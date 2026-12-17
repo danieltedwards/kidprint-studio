@@ -16,10 +16,16 @@ export const QUALITY = {
   fine:   { label: 'Fine (thin layers, slow)', layer: 0.12 },
 };
 
+// Filament presets. Matte PLA (3DHoJor) recommends 215 °C nozzle, 45–60 °C bed.
+export const MATERIALS = {
+  matte: { label: 'Matte PLA', nozzleTemp: 215, firstLayerNozzle: 220, bedTemp: 60 },
+  pla:   { label: 'Regular PLA', nozzleTemp: 205, firstLayerNozzle: 210, bedTemp: 60 },
+};
+
 export function defaultSettings() {
   return {
-    quality: 'normal', infill: 15, walls: 2, brim: false, skirt: true,
-    nozzleTemp: 205, bedTemp: 60, firstLayerNozzle: 210,
+    quality: 'normal', infill: 15, walls: 2, brim: false, skirt: true, material: 'matte',
+    ...MATERIALS.matte,
     speedWall: 40, speedOuter: 30, speedInfill: 70, speedSkin: 45, speedFirst: 20,
     levelEachPrint: true, filamentCostPerKg: 20,
   };
@@ -212,7 +218,7 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
   // 5) toolpaths -> G-code
   const out = [];
   out.push('; Made with KidPrint Studio for the ' + P.name);
-  out.push(`; layer height ${lh} mm, infill ${s.infill}%, walls ${s.walls}`);
+  out.push(`; ${MATERIALS[s.material]?.label || 'PLA'} ${s.nozzleTemp}/${s.bedTemp} C, layer height ${lh} mm, infill ${s.infill}%, walls ${s.walls}`);
   out.push(...startGcode(s, P));
   const layers = []; // preview: per layer Float32Array [x1,y1,x2,y2,type,...]
   let x = 0, y = 0, z = 2, e = 0, dist = 0, time = 0, retracted = true;
