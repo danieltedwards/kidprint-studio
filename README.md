@@ -17,7 +17,7 @@ print files right in the browser, then print from an SD card or send them over W
 
 Projects are kept separately by each copy. Use **Grown-ups → Download backup / Restore backup** to move them.
 
-**Install on the Pi:** download `kidprint-octoprint-plugin.zip` from the [Releases](../../releases) page (or build it), then
+**Install on the Pi:** download [`kidprint-octoprint-plugin.zip`](https://danieltedwards.github.io/kidprint-studio/kidprint-octoprint-plugin.zip) (or build it), then
 in OctoPrint go to Settings → Plugin Manager → Get More → *…from an uploaded archive*.
 
 ## What's inside
@@ -31,7 +31,7 @@ in OctoPrint go to Settings → Plugin Manager → Get More → *…from an uplo
 npm install
 node build.mjs        # -> dist/kidprint.html, dist/web/, dist/kidprint-octoprint-plugin.zip
 node test/templates.test.mjs
-cp dist/web/* docs/   # update the live page
+cp dist/web/* dist/kidprint-octoprint-plugin.zip docs/   # update the live page
 ```
 
 SV06 defaults: PLA 205 °C / 60 °C bed, 0.4 mm nozzle, 220 × 220 × 250 mm, bed probing (G29) before every print.
