@@ -61,3 +61,19 @@ export function meshArrays(man) {
   const mesh = man.getMesh();
   return { verts: mesh.vertProperties.slice(), tris: mesh.triVerts.slice(), numProp: mesh.numProp };
 }
+
+// Each solid shape on its own, with the holes listed after it cut out (for colourful previews).
+export function previewParts(objects, meshes) {
+  const parts = [];
+  objects.forEach((o, i) => {
+    if (o.hole) return;
+    let s; try { s = placedSolid(o, meshes); } catch (e) { return; }
+    for (const h of objects.slice(i + 1)) {
+      if (!h.hole) continue;
+      try { const c = placedSolid(h, meshes); const n = s.subtract(c); s.delete(); c.delete(); s = n; } catch (e) { /* skip */ }
+    }
+    if (!s.isEmpty()) parts.push({ color: o.color, mesh: s.getMesh() });
+    s.delete();
+  });
+  return parts;
+}

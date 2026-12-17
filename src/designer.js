@@ -30,8 +30,10 @@ export async function openDesigner(root, project, nav) {
   const saveState = h('span', { class: 'save-state' }, 'Saved');
   const undoBtn = h('button', { class: 'btn ghost', title: 'Undo (Ctrl+Z)', onclick: doUndo }, '↶ Undo');
   const redoBtn = h('button', { class: 'btn ghost', title: 'Redo (Ctrl+Y)', onclick: doRedo }, '↷ Redo');
-  const modeMove = h('button', { class: 'tool on', onclick: () => setMode('translate') }, '✥ Move');
-  const modeTurn = h('button', { class: 'tool', onclick: () => setMode('rotate') }, '⟳ Turn');
+  const modeMove = h('button', { class: 'tool on', title: 'Drag a shape to slide it around. Drag the blue arrow to lift it up.', onclick: () => setMode('translate') }, '✋ Move');
+  const modeSize = h('button', { class: 'tool', title: 'Drag the little cubes to make it bigger or smaller.', onclick: () => setMode('scale') }, '⤢ Size');
+  const modeTurn = h('button', { class: 'tool', title: 'Drag the rings to turn it.', onclick: () => setMode('rotate') }, '⟳ Turn');
+  const hint = h('div', { class: 'view-hint' });
   const sizeReadout = h('div', { class: 'size-readout' });
   const palette = h('div', { class: 'palette' },
     h('div', { class: 'pal-title' }, 'Add a shape'),
@@ -45,29 +47,43 @@ export async function openDesigner(root, project, nav) {
         h('button', { class: 'btn ghost', onclick: () => nav('#/') }, '⬅ My projects'),
         nameEl, saveState, h('div', { class: 'grow' }), undoBtn, redoBtn,
         h('button', { class: 'btn ghost', onclick: () => lessonBox() , style: { display: lesson ? '' : 'none' } }, '📘 Lesson'),
+        h('button', { class: 'btn ghost', title: 'Tell the AI helper what to change', onclick: async () => { dirty = true; await save(); nav('#/ai/' + project.id); } }, '🪄 Ask AI'),
         h('button', { class: 'btn big go', onclick: goPrint }, '🖨️ Print it!')),
       h('div', { class: 'work' }, palette,
         h('div', { class: 'view-wrap' }, viewport,
-          h('div', { class: 'view-tools' }, modeMove, modeTurn,
+          h('div', { class: 'view-tools' }, modeMove, modeSize, modeTurn,
             h('button', { class: 'tool', onclick: () => V.view('iso', designSize()) }, '🎥 Reset view'),
             h('button', { class: 'tool', onclick: () => V.view('top', designSize()) }, '⬇ Top'),
             h('button', { class: 'tool', onclick: () => V.view('front', designSize()) }, '👀 Front')),
-          sizeReadout),
+          sizeReadout, hint),
         side)));
 
   V.mount(viewport, stage);
   const tc = new TransformControls(camera, renderer.domElement);
-  tc.setTranslationSnap(1); tc.setRotationSnap(THREE.MathUtils.degToRad(15)); tc.setSize(matchMedia('(pointer: coarse)').matches ? 1.6 : 1.1);
+  tc.setTranslationSnap(1); tc.setRotationSnap(THREE.MathUtils.degToRad(15)); tc.setScaleSnap(0.05);
+  tc.setSize(matchMedia('(pointer: coarse)').matches ? 1.5 : 1.1);
+  // One arrow per direction is easier to understand than the default pairs pointing both ways.
+  for (const set of ['translate', 'scale']) for (const part of [tc._gizmo.gizmo[set], tc._gizmo.picker[set]])
+    for (const c of [...part.children]) {
+      if (set === 'scale' && /^(XY|YZ|XZ)$/.test(c.name)) { part.remove(c); continue; }
+      if (!/^[XYZ]$/.test(c.name)) continue;
+      c.geometry.computeBoundingBox(); const m = c.geometry.boundingBox.getCenter(new THREE.Vector3());
+      if (Math.min(m.x, m.y, m.z) < -0.01) part.remove(c);
+    }
   const helper = tc.getHelper(); stage.add(helper);
   tc.addEventListener('change', () => V.redraw());
   let before = null;
   tc.addEventListener('dragging-changed', (e) => {
     controls.enabled = !e.value;
     if (e.value) before = snap();
-    else { if (before !== snap()) { undo.push(before); redo.length = 0; changed(); } renderSide(); }
+    else {
+      if (tc.mode === 'scale') finishScale();
+      if (before !== snap()) { undo.push(before); redo.length = 0; changed(); } renderSide();
+    }
   });
   tc.addEventListener('objectChange', () => {
     const o = obj(selected); const m = tc.object; if (!o || !m) return;
+    if (tc.mode === 'scale') { keepShape(o, m.scale); updateReadout(); showScaleSize(o, m.scale); return; }
     o.pos = [m.position.x, m.position.y, m.position.z].map(v => +v.toFixed(2));
     o.rot = [m.rotation.x, m.rotation.y, m.rotation.z].map(v => +THREE.MathUtils.radToDeg(v).toFixed(1));
     updateReadout();
@@ -176,23 +192,114 @@ export async function openDesigner(root, project, nav) {
     }
     const sel = group.children.find(c => c.userData.id === id);
     if (sel) tc.attach(sel); else tc.detach();
-    if (!quiet) renderSide();
+    if (!quiet) { renderSide(); updateHint(); }
     V.redraw();
   }
-  function setMode(m) { tc.setMode(m); modeMove.classList.toggle('on', m === 'translate'); modeTurn.classList.toggle('on', m === 'rotate'); }
-
-  // click to select
-  const ray = new THREE.Raycaster(); let down = null;
-  renderer.domElement.addEventListener('pointerdown', onDown);
-  renderer.domElement.addEventListener('pointerup', onUp);
-  function onDown(e) { down = [e.clientX, e.clientY]; }
-  function onUp(e) {
-    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || tc.dragging) return;
-    const r = renderer.domElement.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-    const hit = ray.intersectObjects(group.children, false)[0];
-    select(hit ? hit.object.userData.id : null);
+  function setMode(m) {
+    tc.setMode(m);
+    // Moving: shapes slide on the floor when you drag them, so the gizmo only shows the blue lift arrow.
+    tc.showX = tc.showY = m !== 'translate'; tc.showZ = true;
+    modeMove.classList.toggle('on', m === 'translate'); modeSize.classList.toggle('on', m === 'scale'); modeTurn.classList.toggle('on', m === 'rotate');
+    updateHint(); V.redraw();
   }
+  function updateHint(text) {
+    const m = tc.mode;
+    hint.textContent = text || (!selected ? 'Tap a shape to pick it. Drag empty space to look around.'
+      : m === 'translate' ? 'Drag the shape to slide it. Drag the blue arrow to lift it up.'
+      : m === 'scale' ? 'Drag a little cube to stretch it. The white one in the middle makes it all bigger.'
+      : 'Drag a ring to turn the shape.');
+  }
+
+  // ---------- size handles ----------
+  // Shapes are made from numbers (width, diameter...), so stretching changes those numbers when you let go.
+  const ROUND = new Set(['cylinder', 'cone', 'tube', 'star', 'heart', 'pyramid', 'text', 'gear']);
+  const SAME = new Set(['sphere', 'dome', 'torus', 'mesh']);
+  const far = (...f) => f.reduce((a, b) => (Math.abs(Math.log(b)) > Math.abs(Math.log(a)) ? b : a), 1);
+  function keepShape(o, s) { // round things stay round while you drag
+    if (SAME.has(o.type)) { const k = far(s.x, s.y, s.z); s.set(k, k, k); }
+    else if (ROUND.has(o.type)) { const k = far(s.x, s.y); s.x = s.y = k; }
+  }
+  function scaledParams(o, s) {
+    const p = { ...o.params }, xy = far(s.x, s.y), z = s.z, all = far(s.x, s.y, s.z);
+    const mul = (k, f) => { if (p[k] == null) return; const i = PARAM_INFO[k] || {}; const st = i.step || 0.1;
+      p[k] = Math.min(i.max ?? 999, Math.max(i.min ?? 0, Math.round(p[k] * f / st) * st)); p[k] = +p[k].toFixed(2); };
+    switch (o.type) {
+      case 'box': case 'wedge': mul('w', s.x); mul('d', s.y); mul('h', z); break;
+      case 'sphere': case 'dome': mul('dia', all); break;
+      case 'torus': mul('dia', all); mul('thick', all); break;
+      case 'mesh': mul('scale', all); break;
+      case 'text': mul('size', xy); mul('h', z); break;
+      case 'gear': mul('toothSize', xy); mul('hole', xy); mul('h', z); break;
+      default: mul('dia', xy); mul('top', xy); mul('w', xy); mul('h', z);
+    }
+    return p;
+  }
+  function showScaleSize(o, s) {
+    const p = scaledParams(o, s);
+    updateHint(Object.entries(p).filter(([k]) => PARAM_INFO[k]?.unit === 'mm' && p[k] !== o.params[k]).map(([k, v]) => `${PARAM_INFO[k].label} ${v} mm`).join(' · ') || ' ');
+  }
+  function finishScale() {
+    const o = obj(selected); const m = tc.object; if (!o || !m) return;
+    const s = m.scale.clone(); m.scale.set(1, 1, 1);
+    if (Math.abs(s.x - 1) + Math.abs(s.y - 1) + Math.abs(s.z - 1) < 1e-3) { updateHint(); return; }
+    let onFloor = false; try { onFloor = Math.abs(objectBounds(o, meshes).min[2]) < 0.3; } catch { /* ignore */ }
+    o.params = scaledParams(o, s);
+    if (onFloor) dropToFloor(o);
+    rebuild(); updateHint();
+  }
+
+  // ---------- pick and slide with the mouse or a finger ----------
+  const ray = new THREE.Raycaster(); let down = null, slide = null;
+  const ndc = (e) => { const r = renderer.domElement.getBoundingClientRect(); return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
+  renderer.domElement.addEventListener('pointerdown', onDown);
+  renderer.domElement.addEventListener('pointermove', onMove);
+  renderer.domElement.addEventListener('pointerup', onUp);
+  renderer.domElement.addEventListener('pointercancel', onUp);
+  function onDown(e) {
+    down = [e.clientX, e.clientY];
+    if (slide) { endSlide(); return; } // a second finger means zoom, not slide
+    if (tc.dragging || tc.axis || !e.isPrimary || e.button > 0) return;
+    ray.setFromCamera(ndc(e), camera);
+    const hit = ray.intersectObjects(group.children, false)[0];
+    if (!hit || tc.mode === 'rotate' && hit.object.userData.id === selected) return;
+    const o = obj(hit.object.userData.id); if (!o) return;
+    if (selected !== o.id) select(o.id);
+    if (tc.mode !== 'translate') return; // in Size/Turn mode a tap just picks
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -hit.point.z);
+    slide = { o, mesh: hit.object, plane, off: [o.pos[0] - hit.point.x, o.pos[1] - hit.point.y], before: snap(), id: e.pointerId, moved: false };
+    controls.enabled = false;
+    renderer.domElement.setPointerCapture(e.pointerId);
+    renderer.domElement.style.cursor = 'grabbing';
+  }
+  function onMove(e) {
+    if (!slide) { // show a hand over shapes so it is clear they can be grabbed
+      if (e.pointerType === 'mouse' && !tc.dragging && !tc.axis && tc.mode === 'translate') {
+        ray.setFromCamera(ndc(e), camera);
+        renderer.domElement.style.cursor = ray.intersectObjects(group.children, false).length ? 'grab' : '';
+      }
+      return;
+    }
+    if (e.pointerId !== slide.id) return;
+    ray.setFromCamera(ndc(e), camera);
+    const p = new THREE.Vector3(); if (!ray.ray.intersectPlane(slide.plane, p)) return;
+    const x = Math.round(p.x + slide.off[0]), y = Math.round(p.y + slide.off[1]);
+    if (x === slide.o.pos[0] && y === slide.o.pos[1]) return;
+    slide.o.pos[0] = Math.max(-150, Math.min(150, x)); slide.o.pos[1] = Math.max(-150, Math.min(150, y)); slide.moved = true;
+    slide.mesh.position.set(...slide.o.pos); updateReadout(); V.redraw();
+  }
+  function endSlide() {
+    const s = slide; slide = null; controls.enabled = true; renderer.domElement.style.cursor = '';
+    if (s.moved && s.before !== snap()) { undo.push(s.before); redo.length = 0; changed(); renderSide(); }
+    return s;
+  }
+  function onUp(e) {
+    if (slide) { if (e.pointerId === slide.id) endSlide(); down = null; return; }
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || tc.dragging) return;
+    ray.setFromCamera(ndc(e), camera);
+    const hit = ray.intersectObjects(group.children, false)[0];
+    if (!hit) select(null); else if (hit.object.userData.id !== selected) select(hit.object.userData.id);
+  }
+
   function onKey(e) {
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
     const o = obj(selected);
@@ -205,7 +312,7 @@ export async function openDesigner(root, project, nav) {
       const d = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
       commit(() => { o.pos[0] += d[0]; o.pos[1] += d[1]; });
     } else if (e.key === 'Escape') select(null);
-    else if (e.key === 'm') setMode('translate'); else if (e.key === 'r' || e.key === 't') setMode('rotate');
+    else if (e.key === 'm') setMode('translate'); else if (e.key === 's') setMode('scale'); else if (e.key === 'r' || e.key === 't') setMode('rotate');
   }
   document.addEventListener('keydown', onKey);
 
@@ -230,13 +337,15 @@ export async function openDesigner(root, project, nav) {
   }
 
   function renderSide() {
+    updateHint();
     const o = obj(selected);
     if (!o) {
       side.replaceChildren(
         h('h3', {}, 'Tips'),
         h('ul', { class: 'tips' },
           h('li', {}, 'Click a shape on the left to add it.'),
-          h('li', {}, 'Click a shape in your design to pick it. Drag the arrows to move it.'),
+          h('li', {}, 'Drag a shape to slide it around. Drag the blue arrow to lift it up.'),
+          h('li', {}, 'Press ⤢ Size and drag the little cubes to stretch a shape, or type exact sizes here.'),
           h('li', {}, 'Holes cut away from solid shapes, like a cookie cutter. A hole cuts the shapes that are above it in the parts list.'),
           h('li', {}, 'Drag on empty space to look around. Scroll to zoom in and out.'),
           h('li', {}, 'Each grid square is 10 mm. That is 1 centimeter!')),
@@ -303,7 +412,7 @@ export async function openDesigner(root, project, nav) {
   }
 
   // initial view
-  rebuild(); renderSide(); undoBtn.disabled = redoBtn.disabled = true;
+  rebuild(); renderSide(); setMode('translate'); undoBtn.disabled = redoBtn.disabled = true;
   V.view('iso', designSize());
   if (!project.thumb) { dirty = true; setTimeout(save, 300); }
 
@@ -312,6 +421,9 @@ export async function openDesigner(root, project, nav) {
     document.removeEventListener('keydown', onKey);
     renderer.domElement.removeEventListener('pointerdown', onDown);
     renderer.domElement.removeEventListener('pointerup', onUp);
+    renderer.domElement.removeEventListener('pointermove', onMove);
+    renderer.domElement.removeEventListener('pointercancel', onUp);
+    renderer.domElement.style.cursor = '';
     tc.detach(); tc.dispose(); controls.enabled = true;
     for (const g of geoCache.values()) g.dispose();
     V.unmount();

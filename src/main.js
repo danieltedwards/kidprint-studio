@@ -7,6 +7,8 @@ import { initScene, newObject } from './scene.js';
 import { TEMPLATES } from './templates.js';
 import { openDesigner, renderThumb } from './designer.js';
 import { openPrint } from './printpage.js';
+import { openAI } from './aipage.js';
+import { MODEL as AI_MODEL } from './ai.js';
 import { LEARN } from './learn.js';
 import { h, toast, modal, download, fmtDate, ask } from './ui.js';
 import * as S from './store.js';
@@ -49,7 +51,8 @@ async function route() {
   const [, page, id] = (location.hash || '#/').split('/');
   window.scrollTo(0, 0);
   try {
-    if ((page === 'design' || page === 'print') && !hasWebGL) { noWebGL(); return; }
+    if ((page === 'design' || page === 'print' || page === 'ai') && !hasWebGL) { noWebGL(); return; }
+    if (page === 'ai') { cleanup = await openAI(app, nav, id); return; }
     if (page === 'design') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openDesigner(app, p, nav); }
     else if (page === 'print') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openPrint(app, p, nav, sliceInWorker); }
     else if (page === 'learn') learnPage(id);
@@ -86,6 +89,7 @@ async function dashboard() {
     h('div', { class: 'hero' }, hello,
       h('div', { class: 'row' },
         h('button', { class: 'btn big hero-btn', onclick: async () => { const n = await ask('New project', 'What are you making?', 'My Invention'); if (n) createProject(n, null); } }, '🎨 Start a new 3D design'),
+        h('button', { class: 'btn big ai-btn', onclick: () => nav('#/ai') }, '🪄 Describe it'),
         h('button', { class: 'link', onclick: async () => { const n = await ask('What is your name?', 'Your name', maker); if (n != null) { await S.setKV('makerName', n.trim()); route(); } } }, maker ? 'Change name' : 'Tell me your name'))),
     (S.onPi && !(await S.piSyncReady())) ? h('div', { class: 'warn-box warn' }, '👋 Grown-ups: open ', h('a', { href: '#/settings' }, '⚙ Grown-ups'), ' and paste the OctoPrint API key, so projects are saved on the Pi and prints can be sent.') : '',
     (isIOS && !standalone) ? h('div', { class: 'warn-box' }, '📱 Tip: tap the Share button, then "Add to Home Screen". KidPrint opens like an app, and iPadOS keeps its saved projects.') : '',
@@ -156,9 +160,30 @@ async function settingsPage() {
           try { const v = await OP.version({ url: url.value, apiKey: key.value }); status.textContent = '✅ Connected to OctoPrint ' + (v.server || ''); }
           catch (e) { status.textContent = '❌ Could not connect (' + e.message + '). Check the address and the API key. If this app is not opened from the Pi, "Allow Cross Origin (CORS)" must be on in OctoPrint\u2019s API settings.'; }
         } }, 'Test connection')), status),
+    await aiPanel(),
     h('section', { class: 'panel' }, h('h2', {}, 'Backup'),
       h('p', { class: 'muted' }, S.onPi ? 'Projects are saved on this iPad and copied to the Raspberry Pi whenever the API key above is filled in. You can also download a backup file.' : 'Projects are saved inside this browser on this device. Make a backup file now and then. Restoring it on the Pi copy of the app moves the projects there.'),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: exportBackup }, '⬇ Download backup'), h('button', { class: 'btn ghost', onclick: () => fileIn.click() }, '⬆ Restore backup'), fileIn))));
+}
+
+async function aiPanel() {
+  const key = h('input', { class: 'input', type: 'password', value: (await S.getKV('anthropicKey')) || '', placeholder: 'sk-ant-…', autocomplete: 'off' });
+  const status = h('div', { class: 'muted' });
+  return h('section', { class: 'panel' }, h('h2', {}, '🪄 AI helper (Claude)'),
+    h('p', { class: 'muted' }, 'The 🪄 Describe it button sends what she says or types to Claude, which builds a design from KidPrint\u2019s shapes. It needs a Claude API key from ',
+      h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener' }, 'console.anthropic.com'),
+      '. Set a monthly spend limit there. Each design or change costs roughly 5 to 15 cents. The key is kept only on this device, in this copy of the app (the Pi copy and the web copy each need it once).'),
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Claude API key'), key),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: async () => { await S.setKV('anthropicKey', key.value.trim()); toast(key.value.trim() ? 'Saved. 🪄 Describe it is ready!' : 'AI helper turned off', 'good'); } }, 'Save'),
+      h('button', { class: 'btn ghost', onclick: async () => {
+        status.textContent = 'Checking…';
+        try {
+          const r = await fetch('https://api.anthropic.com/v1/models/' + AI_MODEL, { headers: { 'x-api-key': key.value.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } });
+          status.textContent = r.ok ? '✅ The key works.' : r.status === 401 ? '❌ That key was not accepted.' : '❌ Claude answered with error ' + r.status + '.';
+        } catch (e) { status.textContent = '❌ Could not reach Claude. Check the internet connection.'; }
+      } }, 'Test key'),
+      h('button', { class: 'btn ghost', onclick: async () => { key.value = ''; await S.setKV('anthropicKey', ''); toast('AI helper turned off'); } }, 'Remove key')), status);
 }
 
 async function exportBackup() {

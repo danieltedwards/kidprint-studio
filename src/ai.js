@@ -1,0 +1,148 @@
+// "Describe it": Claude turns a spoken or typed idea into a KidPrint design made of our own shapes.
+import Anthropic from '@anthropic-ai/sdk';
+import { SHAPES, PARAM_INFO } from './shapes.js';
+import { newObject, objectBounds } from './scene.js';
+import { COLORS } from './templates.js';
+import { getKV } from './store.js';
+
+export const MODEL = 'claude-opus-5-5';
+const TYPES = Object.keys(SHAPES).filter(t => t !== 'mesh');
+const COLOR_NAMES = { blue: '#4f8cff', red: '#ff5a5f', yellow: '#ffc93c', green: '#3ccf7a', purple: '#a66cff', orange: '#ff8c42', teal: '#22c1c3', pink: '#ff7eb6', white: '#ffffff', gray: '#555b66' };
+
+const xyz = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, z: { type: 'number' } }, required: ['x', 'y', 'z'], additionalProperties: false };
+export const SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string', description: 'Short fun project name, 1-4 words' },
+    kid_message: { type: 'string', description: 'One or two short, cheerful sentences to an 8-year-old about what you built, with one simple STEM idea in it.' },
+    objects: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          type: { type: 'string', enum: TYPES },
+          name: { type: 'string' },
+          params: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, value: { type: 'number' } }, required: ['name', 'value'], additionalProperties: false } },
+          text: { type: 'string', description: 'Only for type "text": the letters to write' },
+          pos: xyz,
+          rot: xyz,
+          hole: { type: 'boolean' },
+          color: { type: 'string', enum: Object.keys(COLOR_NAMES) },
+        },
+        required: ['type', 'name', 'params', 'pos', 'rot', 'hole', 'color'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['name', 'kid_message', 'objects'],
+  additionalProperties: false,
+};
+
+const shapeDocs = TYPES.map(t => `- ${t} (${SHAPES[t].name}): ` + Object.entries(SHAPES[t].params).map(([k, v]) => `${k}=${v}${PARAM_INFO[k]?.unit === 'mm' ? 'mm' : ''}`).join(', ')).join('\n');
+
+export const SYSTEM = `You design small 3D-printable objects for KidPrint Studio, a design app used by an 8-year-old girl and her dad. You build every design ONLY from the app's shapes. The result is printed in PLA on a Sovol SV06 (bed 220 x 220 mm, max height 250 mm, 0.4 mm nozzle, no supports).
+
+Units are millimetres. Z points up; the bed is the plane z = 0 and its centre is x = 0, y = 0. Keep everything within x and y of -100..100. Front of the bed is -y.
+
+Shapes (defaults shown; give every number you want to change in params, others keep defaults):
+${shapeDocs}
+
+How shapes sit before rotation (pos is the CENTRE of the shape's bounding box):
+- box: w along X, d along Y, h along Z. round rounds the vertical edges.
+- cylinder, cone, tube: axis along Z. cone: dia at the bottom, top at the top (0 = point). sides 3-12 makes a prism (6 = hexagon), 0 = round.
+- sphere: dia. dome: half ball, flat side down, height dia/2.
+- torus: flat ring in the XY plane, dia = outside diameter, thick = tube thickness, height = thick.
+- wedge: a ramp. w along X, d along Y, h tall; the tall vertical face is at the front (-y side) and it slopes down to the back.
+- pyramid: square base w, height h.
+- star, heart, gear, text: flat outlines in the XY plane, extruded up by h. text reads along +X when seen from above; letters are about size mm tall and about 0.6 x size wide each. text goes in the "text" field.
+- gear: teeth, toothSize (module, 1-5) and hole (middle hole diameter). Pitch diameter = teeth x toothSize; two gears mesh when they have the same toothSize and their centres are (d1 + d2) / 2 apart.
+- rot is in degrees about X, then Y, then Z (applied around the shape centre).
+
+Holes: set hole true and the shape becomes empty space. A hole only cuts the solid shapes listed BEFORE it, so list holes after the solids they cut and before any solid that must stay whole.
+
+Printability rules:
+- Something must touch the bed: the lowest solid should have its bottom at z = 0 (e.g. a box with h 10 has pos z 5). Make a flat, wide base on the bed.
+- Parts must touch or overlap (by about 1 mm) so the print is one connected piece, unless the user wants separate pieces.
+- Avoid overhangs steeper than 45 degrees and floating parts. Domes go flat side down; spheres need to sink into something or be cut flat.
+- Walls at least 1.2 mm, pegs at least 3 mm, gaps between moving parts at least 0.4 mm.
+- Keep it small and quick: usually 30-120 mm across and under 2 hours of printing. Use 3-25 shapes. Simple and recognisable beats detailed.
+- Text should be at least 6 mm tall and 1-2 mm raised.
+
+Talk to the child in kid_message like a friendly maker buddy: short words, no jargon, one tiny STEM idea (shapes, balance, gears, measuring...). Pick bright colours that fit. Never ask questions back; always build your best guess.
+When asked to change an existing design, keep everything the user did not ask to change, and return the whole updated design.`;
+
+export async function getAIKey() { return (await getKV('anthropicKey')) || ''; }
+
+export class AIError extends Error {}
+
+// messages: the whole conversation so far (user / assistant turns). Returns { design, content }.
+export async function askClaude(messages, apiKey) {
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 2, timeout: 180000 });
+  let msg;
+  try {
+    msg = await client.beta.messages.create({
+      model: MODEL,
+      max_tokens: 16000,
+      // If the main model declines, let the API retry on its default fallback model.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+      system: SYSTEM,
+      messages,
+    });
+  } catch (e) {
+    const s = e?.status;
+    if (s === 401 || s === 403) throw new AIError('The AI key did not work. A grown-up can check it in ⚙ Grown-ups.');
+    if (s === 429 || s === 529 || s === 503) throw new AIError('The AI helper is very busy right now. Try again in a minute!');
+    if (s === 400 && /credit|billing/i.test(e.message)) throw new AIError('The AI account is out of credit. A grown-up can add some in the Claude Console.');
+    if (!navigator.onLine || e?.name === 'APIConnectionError') throw new AIError('Could not reach the AI helper. Is the internet on?');
+    throw new AIError('The AI helper had a problem: ' + (e?.message || e));
+  }
+  if (msg.stop_reason === 'refusal') throw new AIError('The AI helper can\u2019t make that one. Try describing something else!');
+  if (msg.stop_reason === 'max_tokens') throw new AIError('That design got too big for the AI helper. Try something simpler!');
+  const text = msg.content.filter(b => b.type === 'text').map(b => b.text).join('');
+  let design; try { design = JSON.parse(text); } catch { throw new AIError('The AI helper got mixed up. Please try again!'); }
+  return { design, content: msg.content };
+}
+
+// Turn Claude's answer into safe KidPrint objects (known shapes, sizes in range, sitting on the bed).
+export function toObjects(design, { recenter = true } = {}) {
+  const clampP = (k, v) => { const i = PARAM_INFO[k] || {}; return Math.min(i.max ?? 999, Math.max(i.min ?? 0, +v)); };
+  const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+  const objs = [];
+  for (const a of (design.objects || []).slice(0, 60)) {
+    if (!TYPES.includes(a.type)) continue;
+    const params = { ...SHAPES[a.type].params };
+    for (const p of a.params || []) if (p && p.name in params && p.name !== 'text' && Number.isFinite(+p.value)) params[p.name] = +clampP(p.name, p.value).toFixed(2);
+    if (a.type === 'text') params.text = String(a.text || a.name || 'HI').slice(0, 24) || 'HI';
+    const o = newObject(a.type, {
+      params, hole: !!a.hole, color: COLOR_NAMES[a.color] || COLORS[objs.length % 8], name: String(a.name || SHAPES[a.type].name).slice(0, 30),
+      pos: [num(a.pos?.x), num(a.pos?.y), num(a.pos?.z)].map(v => +Math.max(-150, Math.min(250, v)).toFixed(2)),
+      rot: [num(a.rot?.x), num(a.rot?.y), num(a.rot?.z)].map(v => +(v % 360).toFixed(1)),
+    });
+    objs.push(o);
+  }
+  // Rest the design on the bed and centre it.
+  let minZ = Infinity, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const o of objs) {
+    if (o.hole) continue;
+    try { const b = objectBounds(o); minZ = Math.min(minZ, b.min[2]); minX = Math.min(minX, b.min[0]); maxX = Math.max(maxX, b.max[0]); minY = Math.min(minY, b.min[1]); maxY = Math.max(maxY, b.max[1]); } catch { /* skip */ }
+  }
+  if (Number.isFinite(minZ) && (recenter || minZ < -0.5)) {
+    const dx = recenter ? -(minX + maxX) / 2 : 0, dy = recenter ? -(minY + maxY) / 2 : 0;
+    for (const o of objs) { o.pos[0] = +(o.pos[0] + dx).toFixed(2); o.pos[1] = +(o.pos[1] + dy).toFixed(2); o.pos[2] = +(o.pos[2] - minZ).toFixed(2); }
+  }
+  return objs;
+}
+
+// Describe the design in the same shape language, for "change my design" requests.
+export function fromObjects(objects) {
+  const name = Object.fromEntries(Object.entries(COLOR_NAMES).map(([k, v]) => [v, k]));
+  return objects.filter(o => o.type !== 'mesh').map(o => ({
+    type: o.type, name: o.name,
+    params: Object.entries(o.params).filter(([k]) => k !== 'text').map(([k, v]) => ({ name: k, value: v })),
+    ...(o.type === 'text' ? { text: o.params.text } : {}),
+    pos: { x: o.pos[0], y: o.pos[1], z: o.pos[2] }, rot: { x: o.rot[0], y: o.rot[1], z: o.rot[2] },
+    hole: o.hole, color: name[o.color] || 'blue',
+  }));
+}

@@ -1,0 +1,22 @@
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+const url = 'file://' + process.cwd() + '/dist/kidprint.html';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const ctx = await browser.newContext({ viewport: { width: 810, height: 1080 }, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto(url); await page.waitForSelector('.hero', { timeout: 20000 });
+await page.tap('.hero-btn'); await page.tap('.modal >> text=OK');
+await page.waitForSelector('.designer canvas'); await page.tap('.pal >> nth=0'); await page.waitForTimeout(600);
+const cdp = await ctx.newCDPSession(page);
+const b = await page.locator('.viewport canvas').boundingBox();
+const x0 = b.x + b.width / 2 + 25, y0 = b.y + b.height / 2 + 25;
+await page.screenshot({ path: '/tmp/t1.png' });
+const pos = async () => Promise.all([0, 1, 2].map(i => page.locator('.xyz input.num >> nth=' + i).inputValue()));
+console.log('before', await pos(), 'canvas', b);
+const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+await t('touchStart', x0, y0);
+for (let i = 1; i <= 10; i++) { await t('touchMove', x0 + i * 8, y0 - i * 5); await page.waitForTimeout(16); }
+await t('touchEnd'); await page.waitForTimeout(400);
+console.log('after', await pos(), errs);
+await page.screenshot({ path: '/tmp/t2.png' });
+await browser.close();
