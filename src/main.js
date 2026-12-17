@@ -5,7 +5,7 @@ import workerSource from 'worker-source';
 import { initShapes } from './shapes.js';
 import { initScene, newObject } from './scene.js';
 import { TEMPLATES } from './templates.js';
-import { openDesigner } from './designer.js';
+import { openDesigner, renderThumb } from './designer.js';
 import { openPrint } from './printpage.js';
 import { LEARN } from './learn.js';
 import { h, toast, modal, download, fmtDate, ask } from './ui.js';
@@ -49,12 +49,13 @@ async function route() {
   const [, page, id] = (location.hash || '#/').split('/');
   window.scrollTo(0, 0);
   try {
+    if ((page === 'design' || page === 'print') && !hasWebGL) { noWebGL(); return; }
     if (page === 'design') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openDesigner(app, p, nav); }
     else if (page === 'print') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openPrint(app, p, nav, sliceInWorker); }
     else if (page === 'learn') learnPage(id);
     else if (page === 'settings') await settingsPage();
     else if (page === 'printer') cleanup = await printerPage();
-    else await dashboard();
+    else { await dashboard(); fillTemplateThumbs(); }
   } catch (e) { console.error(e); app.replaceChildren(h('div', { class: 'page' }, h('h2', {}, 'Oops, something went wrong.'), h('pre', {}, String(e.stack || e)), h('button', { class: 'btn', onclick: () => nav('#/') }, 'Home'))); }
 }
 
@@ -83,7 +84,9 @@ async function dashboard() {
         h('button', { class: 'btn small ghost', title: 'Delete', onclick: async () => { if ((await modal('Delete "' + p.name + '"?', h('p', {}, 'This cannot be undone.'), [{ label: 'Keep it', class: 'btn ghost', value: 0 }, { label: 'Delete', class: 'btn danger', value: 1 }])) === 1) { await S.deleteProject(p.id); route(); } } }, '🗑'))));
   app.replaceChildren(topbar('home'), h('main', { class: 'page' },
     h('div', { class: 'hero' }, hello,
-      h('button', { class: 'link', onclick: async () => { const n = await ask('What is your name?', 'Your name', maker); if (n != null) { await S.setKV('makerName', n.trim()); route(); } } }, maker ? 'Change name' : 'Tell me your name')),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn big hero-btn', onclick: async () => { const n = await ask('New project', 'What are you making?', 'My Invention'); if (n) createProject(n, null); } }, '🎨 Start a new 3D design'),
+        h('button', { class: 'link', onclick: async () => { const n = await ask('What is your name?', 'Your name', maker); if (n != null) { await S.setKV('makerName', n.trim()); route(); } } }, maker ? 'Change name' : 'Tell me your name'))),
     (S.onPi && !(await S.piSyncReady())) ? h('div', { class: 'warn-box warn' }, '👋 Grown-ups: open ', h('a', { href: '#/settings' }, '⚙ Grown-ups'), ' and paste the OctoPrint API key, so projects are saved on the Pi and prints can be sent.') : '',
     (isIOS && !standalone) ? h('div', { class: 'warn-box' }, '📱 Tip: tap the Share button, then "Add to Home Screen". KidPrint opens like an app, and iPadOS keeps its saved projects.') : '',
     h('h2', {}, '📁 My projects'),
@@ -91,12 +94,26 @@ async function dashboard() {
       h('button', { class: 'card new', onclick: async () => { const n = await ask('New project', 'What are you making?', 'My Invention'); if (n) createProject(n, null); } }, h('span', { class: 'plus' }, '+'), h('b', {}, 'Start from scratch')),
       projects.map(card)),
     h('h2', {}, '🔬 STEM projects to try'),
-    h('p', { class: 'muted' }, 'Each one comes with a mini lesson and a challenge. You can change anything you want!'),
+    h('p', { class: 'muted' }, 'Tap one to open it in the 3D designer. Change it however you like, then press 🖨️ Print it! to see every layer before it prints.'),
+
     h('div', { class: 'cards' }, TEMPLATES.map(t => h('button', { class: 'card tpl', onclick: () => createProject(t.title, t.id) },
-      h('div', { class: 'tpl-ico' }, t.emoji), h('b', {}, t.title), h('span', { class: 'badge ' + t.subject.toLowerCase() }, t.subject),
+      h('div', { class: 'thumb tpl-thumb', 'data-tpl': t.id }, h('span', { class: 'ph' }, t.emoji)), h('b', {}, t.emoji + ' ' + t.title), h('span', { class: 'badge ' + t.subject.toLowerCase() }, t.subject),
       h('small', {}, t.blurb), h('small', { class: 'muted' }, '⏱ about ' + t.time + ' to print', ' · ', '★'.repeat(t.level))))),
     h('h2', {}, '📘 Learn'),
     h('div', { class: 'cards' }, Object.entries(LEARN).map(([k, l]) => h('a', { class: 'card learn', href: '#/learn/' + k }, h('div', { class: 'tpl-ico' }, l.emoji), h('b', {}, l.title), h('small', {}, l.blurb))))));
+}
+
+const tplThumbs = {};
+async function fillTemplateThumbs() {
+  if (!hasWebGL) return;
+  for (const el of document.querySelectorAll('[data-tpl]')) {
+    const id = el.dataset.tpl;
+    try {
+      if (!tplThumbs[id]) tplThumbs[id] = await renderThumb(TEMPLATES.find(t => t.id === id).build());
+      if (tplThumbs[id] && el.isConnected) el.replaceChildren(h('img', { src: tplThumbs[id], alt: '' }));
+    } catch (e) { console.warn('thumbnail failed', id, e); }
+    await new Promise(r => setTimeout(r, 0));
+  }
 }
 
 function learnPage(id) {
@@ -203,6 +220,14 @@ async function printerPage() {
   }
   tick();
   return () => { stop = true; clearTimeout(timer); cam.src = ''; };
+}
+
+// ---------- 3D support check ----------
+const hasWebGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
+function noWebGL() {
+  app.replaceChildren(topbar(''), h('main', { class: 'page narrow' }, h('h1', {}, '😕 This browser can\u2019t show 3D'),
+    h('p', {}, 'The designer needs WebGL, which this browser has turned off. Open KidPrint in Safari on the iPad, or in Chrome or Edge on a computer. On a computer, check that "Use graphics acceleration" is turned on in the browser settings.'),
+    h('button', { class: 'btn', onclick: () => nav('#/') }, 'Home')));
 }
 
 // ---------- start ----------

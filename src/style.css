@@ -164,3 +164,6 @@ code { background: #eef2fa; padding: 1px 6px; border-radius: 6px; }
   .printer-grid { grid-template-columns: minmax(0, 1fr); }
   .page { padding: 12px 14px 60px; }
 }
+
+.tpl-thumb { aspect-ratio: 4/3; width: 100%; cursor: pointer; }
+.hero-btn { background: #fff; color: var(--blue); margin-top: 10px; }

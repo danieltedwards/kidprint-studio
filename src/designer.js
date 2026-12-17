@@ -327,3 +327,27 @@ export async function designMesh(project) {
   const m = man.getMesh(); man.delete();
   return { verts: m.vertProperties.slice(), tris: m.triVerts.slice() };
 }
+
+// Render a picture of a design (used for the STEM project cards on the dashboard).
+export async function renderThumb(objects, w = 320, hgt = 240) {
+  const V = getViewer(); const { THREE } = V;
+  const project = { objects };
+  const m = await designMesh(project);
+  if (!m) return null;
+  const stage = makeStage(THREE);
+  const geo = meshToGeometry(THREE, { vertProperties: m.verts, triVerts: m.tris, numProp: 3 });
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: objects.find(o => !o.hole)?.color || '#4f8cff', flatShading: true, roughness: 0.55 }));
+  stage.add(mesh);
+  const host = document.createElement('div');
+  Object.assign(host.style, { position: 'fixed', left: '-10000px', top: '0', width: w + 'px', height: hgt + 'px' });
+  document.body.append(host);
+  V.mount(host, stage);
+  geo.computeBoundingBox(); const s = geo.boundingBox.getSize(new THREE.Vector3());
+  const size = Math.max(s.x, s.y, s.z);
+  const c = geo.boundingBox.getCenter(new THREE.Vector3());
+  V.camera.position.set(c.x + size * 0.3, c.y - size * 0.95, c.z + size * 0.75);
+  V.controls.target.copy(c); V.controls.update();
+  const url = V.snapshot(w, hgt);
+  V.unmount(); host.remove(); geo.dispose();
+  return url;
+}
