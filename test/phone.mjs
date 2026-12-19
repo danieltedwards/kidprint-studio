@@ -1,0 +1,15 @@
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+const url = 'file://' + process.cwd() + '/dist/kidprint.html';
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto(url); await page.waitForSelector('.hero', { timeout: 20000 });
+await page.tap('text=Floating Boat'); await page.waitForSelector('.designer canvas'); await page.waitForTimeout(1200);
+await page.screenshot({ path: '/tmp/p1.png' });
+await page.waitForTimeout(5000); await page.screenshot({ path: '/tmp/p2.png' });
+await page.tap('.panel-btn'); await page.waitForTimeout(400); await page.screenshot({ path: '/tmp/p3.png' });
+await page.tap('.full-btn'); await page.waitForTimeout(600); await page.screenshot({ path: '/tmp/p4.png' });
+const vb = await page.locator('.viewport').boundingBox(); console.log('full viewport', vb);
+await page.tap('.full-btn'); await page.waitForTimeout(400);
+console.log('back, bar visible', await page.locator('.bar').isVisible(), errs);
+await browser.close();

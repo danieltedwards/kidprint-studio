@@ -1,6 +1,6 @@
 // Tiny DOM helpers.
 export function h(tag, attrs = {}, ...kids) {
-  const el = document.createElement(tag);
+  const el = typeof tag === 'string' ? document.createElement(tag) : tag;
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v);

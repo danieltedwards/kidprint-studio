@@ -185,3 +185,40 @@ code { background: #eef2fa; padding: 1px 6px; border-radius: 6px; }
 .ai-ask .row, .ai-done { gap: 10px; flex-wrap: wrap; margin-top: 8px; }
 .mic.on { background: #ffe3e3; border-color: #ff5a5f; }
 @media (max-width: 900px) { .ai-work { grid-template-columns: 1fr; grid-template-rows: 45vh auto; } .ai-side { border-left: 0; border-top: 1px solid #e3e8f0; } }
+
+/* ---------- full screen + phones ---------- */
+.side-wrap { display: flex; flex-direction: column; min-height: 0; background: #fff; }
+.side-wrap .side { flex: 1; }
+.panel-btn { display: none; }
+.view-hint { pointer-events: auto; cursor: pointer; transition: opacity .6s; }
+.view-hint.gone { opacity: 0; pointer-events: none; }
+.designer.full .bar, .designer.full .palette, .designer.full .side-wrap { display: none; }
+.designer.full .work { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
+.designer.full { position: fixed; inset: 0; z-index: 50; background: #eaf3ff; }
+.full-btn { margin-left: auto; }
+.designer.full .full-btn { background: var(--ink, #20283c); color: #fff; border-color: transparent; }
+@media (max-width: 900px) {
+  .work { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .side-wrap { border-top: 2px solid var(--line); }
+  .side-wrap .side { border-top: 0; }
+  .panel-btn { display: block; width: 100%; border: 0; background: #f4f8ff; padding: 8px; font: inherit; font-weight: 800; color: var(--blue); cursor: pointer; }
+  .designer.side-min .side { display: none; }
+}
+@media (max-width: 600px) {
+  .bar { flex-wrap: nowrap; gap: 6px; padding-top: 6px; padding-bottom: 6px; }
+  .bar .t { display: none; }
+  .bar .btn { padding: 6px 10px; min-height: 40px; }
+  .bar .btn.big { font-size: 16px; white-space: nowrap; }
+  .proj-name { font-size: 15px; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
+  .bar .grow { display: none; }
+  .view-tools { top: 6px; left: 6px; right: 6px; flex-wrap: nowrap; overflow-x: auto; gap: 4px; }
+  .view-tools .t { display: none; }
+  .tool { padding: 4px 9px; min-height: 40px; font-size: 18px; flex: none; }
+  .designer.full .full-btn .t { display: inline; font-size: 14px; }
+  .palette { padding: 4px; gap: 4px; }
+  .pal, .pal.wide { width: 58px; font-size: 10px; padding: 4px 1px; }
+  .pal-ico { font-size: 20px; }
+  .side { max-height: 38vh; max-height: 38dvh; padding: 8px 12px; }
+  .size-readout { bottom: 6px; left: 6px; font-size: 12px; padding: 4px 8px; }
+  .view-hint { bottom: 36px; right: 6px; max-width: 80%; font-size: 12px; }
+}

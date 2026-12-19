@@ -28,12 +28,27 @@ export async function openDesigner(root, project, nav) {
   const side = h('div', { class: 'side' });
   const nameEl = h('button', { class: 'proj-name', title: 'Rename', onclick: rename }, project.name);
   const saveState = h('span', { class: 'save-state' }, 'Saved');
-  const undoBtn = h('button', { class: 'btn ghost', title: 'Undo (Ctrl+Z)', onclick: doUndo }, '↶ Undo');
-  const redoBtn = h('button', { class: 'btn ghost', title: 'Redo (Ctrl+Y)', onclick: doRedo }, '↷ Redo');
-  const modeMove = h('button', { class: 'tool on', title: 'Drag a shape to slide it around. Drag the blue arrow to lift it up.', onclick: () => setMode('translate') }, '✋ Move');
-  const modeSize = h('button', { class: 'tool', title: 'Drag the little cubes to make it bigger or smaller.', onclick: () => setMode('scale') }, '⤢ Size');
-  const modeTurn = h('button', { class: 'tool', title: 'Drag the rings to turn it.', onclick: () => setMode('rotate') }, '⟳ Turn');
-  const hint = h('div', { class: 'view-hint' });
+  const undoBtn = h('button', { class: 'btn ghost', title: 'Undo (Ctrl+Z)', onclick: doUndo }, h('span', {}, '↶'), h('span', { class: 't' }, ' Undo'));
+  const redoBtn = h('button', { class: 'btn ghost', title: 'Redo (Ctrl+Y)', onclick: doRedo }, h('span', {}, '↷'), h('span', { class: 't' }, ' Redo'));
+  const modeMove = h('button', { class: 'tool on', title: 'Drag a shape to slide it around. Drag the blue arrow to lift it up.', onclick: () => setMode('translate') }, h('span', {}, '✋'), h('span', { class: 't' }, ' Move'));
+  const modeSize = h('button', { class: 'tool', title: 'Drag the little cubes to make it bigger or smaller.', onclick: () => setMode('scale') }, h('span', {}, '⤢'), h('span', { class: 't' }, ' Size'));
+  const modeTurn = h('button', { class: 'tool', title: 'Drag the rings to turn it.', onclick: () => setMode('rotate') }, h('span', {}, '⟳'), h('span', { class: 't' }, ' Turn'));
+  // The hint fades by itself after a few seconds; tapping it hides hints for good on this device.
+  let hintsOff = localStorage.getItem('kp-hints-off') === '1', hintTimer = 0;
+  const hint = h('div', { class: 'view-hint', title: 'Tap to hide tips', onclick: () => { hintsOff = true; localStorage.setItem('kp-hints-off', '1'); hint.classList.add('gone'); toast('Tips hidden. Tips & parts are still in the panel.'); } });
+  const designerEl = h('div', { class: 'designer' });
+  const fullBtn = h('button', { class: 'tool full-btn', title: 'Show just the design', onclick: () => setFull(!designerEl.classList.contains('full')) }, h('span', {}, '⛶'), h('span', { class: 't' }, ' Full screen'));
+  const panelBtn = h('button', { class: 'panel-btn', onclick: () => { designerEl.classList.toggle('side-min'); updateHint(); } });
+  function setFull(on) {
+    designerEl.classList.toggle('full', on);
+    fullBtn.replaceChildren(h('span', {}, on ? '✕' : '⛶'), h('span', { class: 't' }, on ? ' Exit full screen' : ' Full screen'));
+    try { if (on && document.fullscreenEnabled && !document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); else if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch { /* not supported, e.g. iPad */ }
+    V.redraw();
+  }
+  const onFsChange = () => { if (!document.fullscreenElement && designerEl.classList.contains('full')) setFull(false); };
+  document.addEventListener('fullscreenchange', onFsChange);
+  const phone = matchMedia('(max-width: 600px)');
+  if (phone.matches) designerEl.classList.add('side-min');
   const sizeReadout = h('div', { class: 'size-readout' });
   const palette = h('div', { class: 'palette' },
     h('div', { class: 'pal-title' }, 'Add a shape'),
@@ -42,21 +57,21 @@ export async function openDesigner(root, project, nav) {
     h('label', { class: 'pal wide file' }, h('span', { class: 'pal-ico' }, '📥'), h('span', {}, 'Import STL'), h('input', { type: 'file', onchange: importSTL })),
   );
   root.replaceChildren(
-    h('div', { class: 'designer' },
+    h(designerEl, {},
       h('header', { class: 'bar' },
-        h('button', { class: 'btn ghost', onclick: () => nav('#/') }, '⬅ My projects'),
+        h('button', { class: 'btn ghost', title: 'My projects', onclick: () => nav('#/') }, h('span', {}, '⬅'), h('span', { class: 't' }, ' My projects')),
         nameEl, saveState, h('div', { class: 'grow' }), undoBtn, redoBtn,
-        h('button', { class: 'btn ghost', onclick: () => lessonBox() , style: { display: lesson ? '' : 'none' } }, '📘 Lesson'),
-        h('button', { class: 'btn ghost', title: 'Tell the AI helper what to change', onclick: async () => { dirty = true; await save(); nav('#/ai/' + project.id); } }, '🪄 Ask AI'),
-        h('button', { class: 'btn big go', onclick: goPrint }, '🖨️ Print it!')),
+        h('button', { class: 'btn ghost', onclick: () => lessonBox() , style: { display: lesson ? '' : 'none' } }, h('span', {}, '📘'), h('span', { class: 't' }, ' Lesson')),
+        h('button', { class: 'btn ghost', title: 'Tell the AI helper what to change', onclick: async () => { dirty = true; await save(); nav('#/ai/' + project.id); } }, h('span', {}, '🪄'), h('span', { class: 't' }, ' Ask AI')),
+        h('button', { class: 'btn big go', onclick: goPrint }, h('span', {}, '🖨️'), h('span', { class: 't2' }, ' Print it!'))),
       h('div', { class: 'work' }, palette,
         h('div', { class: 'view-wrap' }, viewport,
           h('div', { class: 'view-tools' }, modeMove, modeSize, modeTurn,
-            h('button', { class: 'tool', onclick: () => V.view('iso', designSize()) }, '🎥 Reset view'),
-            h('button', { class: 'tool', onclick: () => V.view('top', designSize()) }, '⬇ Top'),
-            h('button', { class: 'tool', onclick: () => V.view('front', designSize()) }, '👀 Front')),
+            h('button', { class: 'tool', onclick: () => V.view('iso', designSize()) }, h('span', {}, '🎥'), h('span', { class: 't' }, ' Reset view')),
+            h('button', { class: 'tool', onclick: () => V.view('top', designSize()) }, h('span', {}, '⬇'), h('span', { class: 't' }, ' Top')),
+            h('button', { class: 'tool', onclick: () => V.view('front', designSize()) }, h('span', {}, '👀'), h('span', { class: 't' }, ' Front')), fullBtn),
           sizeReadout, hint),
-        side)));
+        h('div', { class: 'side-wrap' }, panelBtn, side))));
 
   V.mount(viewport, stage);
   const tc = new TransformControls(camera, renderer.domElement);
@@ -192,7 +207,7 @@ export async function openDesigner(root, project, nav) {
     }
     const sel = group.children.find(c => c.userData.id === id);
     if (sel) tc.attach(sel); else tc.detach();
-    if (!quiet) { renderSide(); updateHint(); }
+    if (!quiet) { if (phone.matches) designerEl.classList.toggle('side-min', !id); renderSide(); updateHint(); }
     V.redraw();
   }
   function setMode(m) {
@@ -204,6 +219,11 @@ export async function openDesigner(root, project, nav) {
   }
   function updateHint(text) {
     const m = tc.mode;
+    clearTimeout(hintTimer);
+    panelBtn.textContent = designerEl.classList.contains('side-min') ? (selected ? '▴ Show shape settings' : '▴ Show tips & parts') : '▾ Hide panel';
+    if (hintsOff && !text) { hint.textContent = ''; return; }
+    hint.classList.remove('gone');
+    if (!text) hintTimer = setTimeout(() => hint.classList.add('gone'), 5000);
     hint.textContent = text || (!selected ? 'Tap a shape to pick it. Drag empty space to look around.'
       : m === 'translate' ? 'Drag the shape to slide it. Drag the blue arrow to lift it up.'
       : m === 'scale' ? 'Drag a little cube to stretch it. The white one in the middle makes it all bigger.'
@@ -419,6 +439,8 @@ export async function openDesigner(root, project, nav) {
   return async () => {
     await save();
     document.removeEventListener('keydown', onKey);
+    document.removeEventListener('fullscreenchange', onFsChange);
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     renderer.domElement.removeEventListener('pointerdown', onDown);
     renderer.domElement.removeEventListener('pointerup', onUp);
     renderer.domElement.removeEventListener('pointermove', onMove);
