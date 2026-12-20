@@ -1,0 +1,184 @@
+[
+ {
+  "id": "moon-near",
+  "title": "The Moon (side we see)",
+  "emoji": "🌕",
+  "topic": "Moon & Mars",
+  "level": "Easy",
+  "target": 80,
+  "files": [
+   "Moon/Moon (near side).stl"
+  ],
+  "blurb": "Real Moon height data from NASA's Lunar Reconnaissance Orbiter. Find the dark 'seas' made of old lava!"
+ },
+ {
+  "id": "moon-far",
+  "title": "The Moon (far side)",
+  "emoji": "🌑",
+  "topic": "Moon & Mars",
+  "level": "Easy",
+  "target": 80,
+  "files": [
+   "Moon/Moon (far side).stl"
+  ],
+  "blurb": "The side of the Moon we never see from Earth. It has way more craters!"
+ },
+ {
+  "id": "gale",
+  "title": "Gale Crater on Mars",
+  "emoji": "🔴",
+  "topic": "Moon & Mars",
+  "level": "Easy",
+  "target": 100,
+  "files": [
+   "Mars - Gale Crater/Mars - Gale Crater.stl"
+  ],
+  "blurb": "The giant crater where the Curiosity rover landed. The mountain in the middle is 5 km tall."
+ },
+ {
+  "id": "curiosity",
+  "title": "Curiosity Mars Rover",
+  "emoji": "🚙",
+  "topic": "Moon & Mars",
+  "level": "Medium",
+  "target": 140,
+  "files": [
+   "Curiosity Rover (Simplified)/Curiosity (200uM).stl"
+  ],
+  "blurb": "A car-sized robot exploring Mars since 2012. Count its six wheels! It comes as a kit: print the plate, then snap the parts together."
+ },
+ {
+  "id": "m2020-wheel",
+  "title": "Perseverance rover wheel",
+  "emoji": "🛞",
+  "topic": "Moon & Mars",
+  "level": "Medium",
+  "target": 70,
+  "files": [
+   "Mars 2020 5 inch wheel/Mars 2020 5 inch wheel.stl"
+  ],
+  "blurb": "A mini copy of the wheel that grips Mars rocks. The wavy treads help it climb."
+ },
+ {
+  "id": "m2020-tube",
+  "title": "Mars sample tube",
+  "emoji": "🧪",
+  "topic": "Moon & Mars",
+  "level": "Medium",
+  "target": 80,
+  "files": [
+   "Mars 2020 sample tube/Mars 2020 sample tube.stl"
+  ],
+  "blurb": "Perseverance fills tubes like this with Mars rock, waiting for a future trip back to Earth."
+ },
+ {
+  "id": "itokawa",
+  "title": "Asteroid Itokawa",
+  "emoji": "🥔",
+  "topic": "Space rocks",
+  "level": "Easy",
+  "target": 80,
+  "files": [
+   "Asteroid 25143 Itokawa/Asteroid 25143 Itokawa.stl"
+  ],
+  "blurb": "A peanut-shaped space rock that a Japanese spacecraft landed on and brought dust home from. It prints as two flat halves. Glue them together to make the whole asteroid."
+ },
+ {
+  "id": "eros",
+  "title": "Asteroid Eros",
+  "emoji": "☄️",
+  "topic": "Space rocks",
+  "level": "Easy",
+  "target": 80,
+  "files": [
+   "Asteroid 433 Eros/Asteroid 433 Eros.stl"
+  ],
+  "blurb": "The first asteroid a spacecraft ever landed on, in 2001. It is 34 km long. It prints as two flat halves. Glue them together to make the whole asteroid."
+ },
+ {
+  "id": "cubesat",
+  "title": "CubeSat (3 parts)",
+  "emoji": "🛰️",
+  "topic": "Spacecraft",
+  "level": "Medium",
+  "target": 60,
+  "files": [
+   "CubeSat/CubeSat bottom.stl",
+   "CubeSat/CubeSat middle.stl",
+   "CubeSat/CubeSat top.stl"
+  ],
+  "blurb": "Tiny satellites the size of a box of tissues. Students build real ones! Print the 3 parts and stack them."
+ },
+ {
+  "id": "cygnss",
+  "title": "CYGNSS hurricane satellite",
+  "emoji": "📡",
+  "topic": "Spacecraft",
+  "level": "Easy",
+  "target": 80,
+  "files": [
+   "Cyclone Global Navigation Satellite System (CYGNSS)/Cyclone Global Navigation Satellite System (CYGNSS).stl"
+  ],
+  "blurb": "Eight little satellites like this measure ocean winds inside hurricanes."
+ },
+ {
+  "id": "landsat",
+  "title": "Landsat 9",
+  "emoji": "🌍",
+  "topic": "Spacecraft",
+  "level": "Easy",
+  "target": 100,
+  "files": [
+   "Landsat 9/Landsat 9.stl"
+  ],
+  "blurb": "Takes pictures of all of Earth's land every 16 days, to watch forests, farms and ice change. It comes as a kit of flat parts to put together."
+ },
+ {
+  "id": "jwst",
+  "title": "James Webb Space Telescope",
+  "emoji": "🔭",
+  "topic": "Spacecraft",
+  "level": "Medium",
+  "target": 120,
+  "files": [
+   "James Webb Space Telescope/All pieces (without supports).stl"
+  ],
+  "blurb": "The biggest space telescope ever. Its gold mirror is made of 18 hexagons!"
+ },
+ {
+  "id": "wrench",
+  "title": "Space station wrench",
+  "emoji": "🔧",
+  "topic": "Engineering",
+  "level": "Medium",
+  "target": 0,
+  "files": [
+   "Wrench/Wrench.stl"
+  ],
+  "blurb": "The first tool ever 3D printed in space, on the International Space Station in 2014. This one is real size!"
+ },
+ {
+  "id": "sandy",
+  "title": "Hurricane Sandy",
+  "emoji": "🌀",
+  "topic": "Earth & weather",
+  "level": "Easy",
+  "target": 100,
+  "files": [
+   "Hurricane Sandy/Hurricane Sandy (small).stl"
+  ],
+  "blurb": "A 3D map of the clouds in a real hurricane, from satellite data. Taller means taller clouds."
+ },
+ {
+  "id": "katrina",
+  "title": "Hurricane Katrina",
+  "emoji": "🌪️",
+  "topic": "Earth & weather",
+  "level": "Easy",
+  "target": 100,
+  "files": [
+   "Hurricane Katrina/Hurricane Katrina (small).stl"
+  ],
+  "blurb": "See the calm 'eye' in the middle of a giant storm."
+ }
+]

@@ -55,6 +55,7 @@ export async function openDesigner(root, project, nav) {
     h('div', { class: 'pal-grid' }, PALETTE.map(t => h('button', { class: 'pal', title: SHAPES[t].name, onclick: () => add(t) }, h('span', { class: 'pal-ico' }, SHAPES[t].icon), h('span', {}, SHAPES[t].name)))),
     h('button', { class: 'pal wide', onclick: () => add('box', true) }, h('span', { class: 'pal-ico' }, '🕳️'), h('span', {}, 'Hole')),
     h('label', { class: 'pal wide file' }, h('span', { class: 'pal-ico' }, '📥'), h('span', {}, 'Import STL'), h('input', { type: 'file', onchange: importSTL })),
+    h('button', { class: 'pal wide', title: 'Free NASA models and more', onclick: async () => { dirty = true; await save(); nav('#/library/' + project.id); } }, h('span', { class: 'pal-ico' }, '🔭'), h('span', {}, 'Find designs')),
   );
   root.replaceChildren(
     h(designerEl, {},
@@ -431,10 +432,17 @@ export async function openDesigner(root, project, nav) {
     dirty = true; await save(); nav('#/print/' + project.id);
   }
 
+  // models just added from the library go to a free spot on the bed
+  const toPlace = project.objects.filter(o => o.placeMe);
+  if (toPlace.length) {
+    const rest = project.objects.filter(o => !o.placeMe); project.objects = rest;
+    for (const o of toPlace) { delete o.placeMe; placeInFreeSpot(o); project.objects.push(o); }
+    selected = toPlace[0].id; dirty = true;
+  }
   // initial view
   rebuild(); renderSide(); setMode('translate'); undoBtn.disabled = redoBtn.disabled = true;
   V.view('iso', designSize());
-  if (!project.thumb) { dirty = true; setTimeout(save, 300); }
+  if (!project.thumb || toPlace.length) { dirty = true; setTimeout(save, 300); }
 
   return async () => {
     await save();

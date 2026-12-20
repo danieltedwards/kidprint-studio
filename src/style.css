@@ -222,3 +222,18 @@ code { background: #eef2fa; padding: 1px 6px; border-radius: 6px; }
   .size-readout { bottom: 6px; left: 6px; font-size: 12px; padding: 4px 8px; }
   .view-hint { bottom: 36px; right: 6px; max-width: 80%; font-size: 12px; }
 }
+/* 🔭 Find designs */
+.lib-btn { background: linear-gradient(135deg, #22c1c3, #4f8cff); color: #fff; }
+.lib-search { max-width: 420px; width: 100%; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 14px; }
+.chip { border: 2px solid var(--line); background: #fff; border-radius: 99px; padding: 6px 14px; font: inherit; font-weight: 700; cursor: pointer; min-height: 40px; }
+.chip.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+.card.lib { text-align: left; cursor: pointer; font: inherit; }
+.card.lib .thumb img, .lib-detail img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 12px; display: block; }
+.badge.lvl-easy { background: #e5f8ee; color: #1b8a55; } .badge.lvl-medium { background: #fff1e0; color: #c26a00; }
+.lib-detail { max-width: 420px; } .lib-detail ul { padding-left: 18px; }
+.lib-progress { height: 14px; background: #e7efff; border-radius: 99px; overflow: hidden; margin-top: 10px; }
+.lib-progress > div { height: 100%; width: 0; background: var(--blue); transition: width .2s; }
+.lib-links { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.card.lib-link { text-decoration: none; color: inherit; display: flex; flex-direction: column; gap: 4px; }
+.muted.small { font-size: 12px; margin-top: 20px; }

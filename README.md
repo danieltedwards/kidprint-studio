@@ -37,3 +37,7 @@ cp dist/web/* dist/kidprint-octoprint-plugin.zip docs/   # update the live page
 SV06 defaults: PLA 205 °C / 60 °C bed, 0.4 mm nozzle, 220 × 220 × 250 mm, bed probing (G29) before every print.
 
 Font: Lilita One (SIL Open Font License, `vendor/OFL.txt`).
+
+## Find designs library
+
+`🔭 Find designs` lists hand-picked models from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) (free and without copyright; NASA does not endorse this app). Each was checked to be a closed, printable mesh and scaled to a good size for the SV06. The app downloads the STL from raw.githubusercontent.com when it's picked. To change the list, edit `scripts/library-list.json` and run `node scripts/library.mjs` (it rebuilds `src/library-data.js` with sizes and thumbnails). Bigger community sites are only linked, for browsing with a grown-up.

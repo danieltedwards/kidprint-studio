@@ -8,6 +8,7 @@ import { TEMPLATES } from './templates.js';
 import { openDesigner, renderThumb } from './designer.js';
 import { openPrint } from './printpage.js';
 import { openAI } from './aipage.js';
+import { openLibrary } from './librarypage.js';
 import { MODEL as AI_MODEL } from './ai.js';
 import { LEARN } from './learn.js';
 import { h, toast, modal, download, fmtDate, ask } from './ui.js';
@@ -55,6 +56,7 @@ async function route() {
     if (page === 'ai') { cleanup = await openAI(app, nav, id); return; }
     if (page === 'design') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openDesigner(app, p, nav); }
     else if (page === 'print') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openPrint(app, p, nav, sliceInWorker); }
+    else if (page === 'library') cleanup = await openLibrary(app, nav, topbar, id);
     else if (page === 'learn') learnPage(id);
     else if (page === 'settings') await settingsPage();
     else if (page === 'printer') cleanup = await printerPage();
@@ -65,7 +67,7 @@ async function route() {
 function topbar(active) {
   const link = (hash, label, key) => h('a', { href: hash, class: 'nav' + (active === key ? ' on' : '') }, label);
   return h('header', { class: 'top' }, h('div', { class: 'logo' }, '🧊 KidPrint Studio'),
-    h('nav', {}, link('#/', '🏠 Home', 'home'), link('#/learn', '📘 Learn', 'learn'), link('#/printer', '🖨️ Printer', 'printer'), link('#/settings', '⚙ Grown-ups', 'settings')));
+    h('nav', {}, link('#/', '🏠 Home', 'home'), link('#/library', '🔭 Find designs', 'library'), link('#/learn', '📘 Learn', 'learn'), link('#/printer', '🖨️ Printer', 'printer'), link('#/settings', '⚙ Grown-ups', 'settings')));
 }
 
 async function createProject(name, template) {
@@ -90,6 +92,7 @@ async function dashboard() {
       h('div', { class: 'row' },
         h('button', { class: 'btn big hero-btn', onclick: async () => { const n = await ask('New project', 'What are you making?', 'My Invention'); if (n) createProject(n, null); } }, '🎨 Start a new 3D design'),
         h('button', { class: 'btn big ai-btn', onclick: () => nav('#/ai') }, '🪄 Describe it'),
+        h('button', { class: 'btn big lib-btn', onclick: () => nav('#/library') }, '🔭 Find designs'),
         h('button', { class: 'link', onclick: async () => { const n = await ask('What is your name?', 'Your name', maker); if (n != null) { await S.setKV('makerName', n.trim()); route(); } } }, maker ? 'Change name' : 'Tell me your name'))),
     (S.onPi && !(await S.piSyncReady())) ? h('div', { class: 'warn-box warn' }, '👋 Grown-ups: open ', h('a', { href: '#/settings' }, '⚙ Grown-ups'), ' and paste the OctoPrint API key, so projects are saved on the Pi and prints can be sent.') : '',
     (isIOS && !standalone) ? h('div', { class: 'warn-box' }, '📱 Tip: tap the Share button, then "Add to Home Screen". KidPrint opens like an app, and iPadOS keeps its saved projects.') : '',
