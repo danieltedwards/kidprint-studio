@@ -3,7 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { SHAPES, PARAM_INFO } from './shapes.js';
 import { newObject, objectBounds } from './scene.js';
 import { COLORS } from './templates.js';
-import { getKV } from './store.js';
+import { getKV, setKV } from './store.js';
 
 export const MODEL = 'claude-opus-5-5';
 const TYPES = Object.keys(SHAPES).filter(t => t !== 'mesh');
@@ -72,6 +72,75 @@ Talk to the child in kid_message like a friendly maker buddy: short words, no ja
 When asked to change an existing design, keep everything the user did not ask to change, and return the whole updated design.`;
 
 export async function getAIKey() { return (await getKV('anthropicKey')) || ''; }
+
+// Which AI helper to use: Gemini (free tier) by default when it has a key, otherwise Claude.
+export async function getAISetup() {
+  const gemini = (await getKV('geminiKey')) || '', claude = (await getKV('anthropicKey')) || '';
+  let provider = (await getKV('aiProvider')) || (gemini ? 'gemini' : claude ? 'claude' : 'gemini');
+  const key = provider === 'gemini' ? gemini : claude;
+  return { provider, key };
+}
+
+// convo: [{ role: 'user' | 'assistant', content: string }]. Returns the design object.
+export async function askAI(convo, setup) {
+  if (setup.provider === 'claude') return (await askClaude(convo, setup.key)).design;
+  return askGemini(convo, setup.key);
+}
+
+// ---------- Gemini (Google AI Studio key, free tier) ----------
+const GEMINI = 'https://generativelanguage.googleapis.com/v1beta';
+// Preferred free-tier models, best first. Google renames these often, so the app also asks the API
+// which models this key can use and remembers the first one that answers.
+export const GEMINI_PREFS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-2.5-flash'];
+
+async function gfetch(path, key, body) {
+  let r;
+  try {
+    r = await fetch(GEMINI + path, { method: body ? 'POST' : 'GET', headers: { 'x-goog-api-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  } catch (e) { throw new AIError('Could not reach the AI helper. Is the internet on?'); }
+  let data = null; try { data = await r.json(); } catch { /* empty */ }
+  return { ok: r.ok, status: r.status, data, msg: data?.error?.message || '' };
+}
+
+// Models this key can call with generateContent, in our order of preference.
+export async function geminiModels(key) {
+  const r = await gfetch('/models?pageSize=200', key);
+  if (r.status === 400 || r.status === 401 || r.status === 403) throw new AIError('The Gemini key did not work. A grown-up can check it in ⚙ Grown-ups.');
+  if (!r.ok) return GEMINI_PREFS.slice();
+  const names = (r.data.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''))
+    .filter(n => /^gemini/.test(n) && !/(tts|image|audio|live|embed|robotics|computer|vision)/i.test(n));
+  const rank = (n) => { const i = GEMINI_PREFS.indexOf(n); if (i >= 0) return i; return 100 + (/flash/.test(n) ? 0 : 50) + (/lite/.test(n) ? 10 : 0) + (/preview|exp/.test(n) ? 5 : 0); };
+  return names.sort((a, b) => rank(a) - rank(b) || b.localeCompare(a));
+}
+
+async function askGemini(convo, key) {
+  let models = [(await getKV('geminiModel')) || null].filter(Boolean);
+  let listed = false, lastMsg = '';
+  for (let i = 0; i < 8; i++) {
+    if (!models.length) { if (listed) break; models = await geminiModels(key); listed = true; if (!models.length) break; }
+    const model = models.shift();
+    const contents = convo.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: typeof m.content === 'string' ? m.content : JSON.stringify(m.content) }] }));
+    const base = { systemInstruction: { parts: [{ text: SYSTEM }] }, contents };
+    // Ask for JSON matching our schema; if this model rejects the schema field, fall back to plain JSON mode.
+    let r = await gfetch(`/models/${model}:generateContent`, key, { ...base, generationConfig: { responseMimeType: 'application/json', responseJsonSchema: SCHEMA } });
+    if (r.status === 400 && /schema|responseJsonSchema|Unknown name/i.test(r.msg)) r = await gfetch(`/models/${model}:generateContent`, key, { ...base, generationConfig: { responseMimeType: 'application/json' } });
+    if (r.status === 400 && /API key/i.test(r.msg)) throw new AIError('The Gemini key did not work. A grown-up can check it in ⚙ Grown-ups.');
+    if (r.status === 401 || r.status === 403) throw new AIError('The Gemini key did not work. A grown-up can check it in ⚙ Grown-ups.');
+    if (r.status === 404 || (r.status === 429 && /limit: ?0\b/.test(r.msg)) || (r.status === 400 && /not (found|supported)/i.test(r.msg))) { lastMsg = r.msg; continue; } // not available on this key: try the next model
+    if (r.status === 429) throw new AIError('The free AI helper has used up its turns for now. Try again in a minute, or tomorrow.');
+    if (r.status >= 500) throw new AIError('The AI helper is very busy right now. Try again in a minute!');
+    if (!r.ok) throw new AIError('The AI helper had a problem: ' + (r.msg || 'error ' + r.status));
+    if (r.data?.promptFeedback?.blockReason) throw new AIError('The AI helper can\u2019t make that one. Try describing something else!');
+    const cand = r.data?.candidates?.[0];
+    if (!cand || cand.finishReason === 'SAFETY' || cand.finishReason === 'PROHIBITED_CONTENT') throw new AIError('The AI helper can\u2019t make that one. Try describing something else!');
+    if (cand.finishReason === 'MAX_TOKENS') throw new AIError('That design got too big for the AI helper. Try something simpler!');
+    const text = (cand.content?.parts || []).filter(p => !p.thought && p.text).map(p => p.text).join('').trim().replace(/^```(json)?|```$/g, '');
+    let design; try { design = JSON.parse(text); } catch { throw new AIError('The AI helper got mixed up. Please try again!'); }
+    await setKV('geminiModel', model);
+    return design;
+  }
+  throw new AIError('This Gemini key can\u2019t use any free model right now.' + (lastMsg ? ' (' + lastMsg.slice(0, 120) + ')' : ''));
+}
 
 export class AIError extends Error {}
 

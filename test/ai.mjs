@@ -23,7 +23,7 @@ await page.click('.ai-btn'); await page.waitForSelector('.ai-page');
 await page.screenshot({ path: '/tmp/a0.png' });
 console.log('no key:', await page.locator('.warn-box').count());
 await page.goto(url + '#/settings'); await page.waitForSelector('text=AI helper');
-await page.fill('input[placeholder^="sk-ant"]', 'sk-ant-test'); await page.click('section:has-text("AI helper") >> text=Save');
+await page.selectOption('section:has-text("AI helper") select', 'claude'); await page.fill('input[placeholder^="sk-ant"]', 'sk-ant-test'); await page.click('section:has-text("AI helper") >> button:text-is("Save")'); await page.waitForSelector('text=Describe it is ready');
 await page.goto(url + '#/ai'); await page.waitForSelector('.ai-input');
 await page.fill('.ai-input', 'a rocket with three fins'); await page.click('button:has-text("✨ Build it")'); await page.waitForTimeout(4000); console.log('bubble', await page.locator('.ai-bubble').textContent(), calls, errs);
 await page.waitForSelector('text=Here is your rocket', { timeout: 20000 }); await page.waitForTimeout(500);

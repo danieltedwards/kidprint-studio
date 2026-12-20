@@ -1,7 +1,7 @@
 // The "🪄 Describe it" page: talk or type an idea, see it in 3D, ask for a change or two, then design or print it.
 import { getViewer, makeStage, meshToGeometry } from './viewer.js';
 import { previewParts } from './scene.js';
-import { askClaude, toObjects, fromObjects, getAIKey, AIError } from './ai.js';
+import { askAI, toObjects, fromObjects, getAISetup, AIError } from './ai.js';
 import { designMesh } from './designer.js';
 import { toSTL } from './stl.js';
 import { h, toast, download, safeName } from './ui.js';
@@ -11,7 +11,7 @@ const IDEAS = ['a rocket ship with three fins', 'a name tag that says MIA with a
 const MAX_CHANGES = 3;
 
 export async function openAI(root, nav, projectId) {
-  const key = await getAIKey();
+  const setup = await getAISetup(); const key = setup.key;
   const existing = projectId ? await S.getProject(projectId) : null;
   const V = getViewer(); const { THREE } = V;
   let stage = null, mounted = false, busy = false, gone = false;
@@ -55,10 +55,10 @@ export async function openAI(root, nav, projectId) {
       ? `Here is my design right now:\n${JSON.stringify({ name, objects: fromObjects(objects) })}\n\nPlease change it: ${said}`
       : convo.length ? `Please change it: ${said}` : `Please build: ${said}`;
     try {
-      const { design, content } = await askClaude([...convo, { role: 'user', content: turn }], key);
+      const design = await askAI([...convo, { role: 'user', content: turn }], setup);
       const objs = [...kept, ...toObjects(design, { recenter: !existing })];
       if (!objs.some(o => !o.hole && o.type !== 'mesh') && !kept.length) throw new AIError('The AI helper came back empty-handed. Try saying it another way!');
-      convo.push({ role: 'user', content: turn }, { role: 'assistant', content });
+      convo.push({ role: 'user', content: turn }, { role: 'assistant', content: JSON.stringify(design) });
       objects = objs; name = existing?.name || design.name || 'My AI design';
       if (gone) return;
       bubble.textContent = design.kid_message || 'Here it is!';
@@ -109,7 +109,7 @@ export async function openAI(root, nav, projectId) {
 
 function needKey() {
   return h('div', { class: 'warn-box warn' }, '👋 A grown-up needs to turn on the AI helper first: open ',
-    h('a', { href: '#/settings' }, '⚙ Grown-ups'), ' and paste a Claude API key.');
+    h('a', { href: '#/settings' }, '⚙ Grown-ups'), ' and paste a free Gemini key (or a Claude key).');
 }
 
 const LINES = ['Picking the shapes…', 'Measuring in millimetres…', 'Making sure it sits flat on the bed…', 'Checking it will print without falling over…', 'Choosing colours…', 'Almost there…'];

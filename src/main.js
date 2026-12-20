@@ -9,7 +9,7 @@ import { openDesigner, renderThumb } from './designer.js';
 import { openPrint } from './printpage.js';
 import { openAI } from './aipage.js';
 import { openLibrary, importToNewProject } from './librarypage.js';
-import { MODEL as AI_MODEL } from './ai.js';
+import { MODEL as AI_MODEL, geminiModels } from './ai.js';
 import { LEARN } from './learn.js';
 import { h, toast, modal, download, fmtDate, ask } from './ui.js';
 import * as S from './store.js';
@@ -171,23 +171,47 @@ async function settingsPage() {
 }
 
 async function aiPanel() {
-  const key = h('input', { class: 'input', type: 'password', value: (await S.getKV('anthropicKey')) || '', placeholder: 'sk-ant-…', autocomplete: 'off' });
+  let provider = (await S.getKV('aiProvider')) || ((await S.getKV('geminiKey')) || !(await S.getKV('anthropicKey')) ? 'gemini' : 'claude');
+  const gKey = h('input', { class: 'input', type: 'password', value: (await S.getKV('geminiKey')) || '', placeholder: 'AIza…', autocomplete: 'off' });
+  const cKey = h('input', { class: 'input', type: 'password', value: (await S.getKV('anthropicKey')) || '', placeholder: 'sk-ant-…', autocomplete: 'off' });
   const status = h('div', { class: 'muted' });
-  return h('section', { class: 'panel' }, h('h2', {}, '🪄 AI helper (Claude)'),
-    h('p', { class: 'muted' }, 'The 🪄 Describe it button sends what she says or types to Claude, which builds a design from KidPrint\u2019s shapes. It needs a Claude API key from ',
-      h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener' }, 'console.anthropic.com'),
-      '. Set a monthly spend limit there. Each design or change costs roughly 5 to 15 cents. The key is kept only on this device, in this copy of the app (the Pi copy and the web copy each need it once).'),
-    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Claude API key'), key),
+  const gBox = h('div', {},
+    h('p', { class: 'muted' }, 'Free: get a Gemini API key at ', h('a', { href: 'https://aistudio.google.com/apikey', target: '_blank', rel: 'noopener' }, 'aistudio.google.com/apikey'),
+      ' (sign in with a Google account, press Create API key, no card needed). Free use has daily limits that Google changes now and then.'),
+    h('div', { class: 'warn-box' }, '🔒 On Google\u2019s free tier, what she types or says to the AI helper may be read by Google to improve its products. Remind her not to put names, addresses or other personal details in her ideas.'),
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Gemini API key'), gKey));
+  const cBox = h('div', {},
+    h('p', { class: 'muted' }, 'Paid: a Claude API key from ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener' }, 'console.anthropic.com'),
+      '. Set a monthly spend limit there. Each design or change costs roughly 5 to 15 cents.'),
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Claude API key'), cKey));
+  const show = () => { gBox.style.display = provider === 'gemini' ? '' : 'none'; cBox.style.display = provider === 'claude' ? '' : 'none'; status.textContent = ''; };
+  const pick = h('select', { class: 'input', onchange: (e) => { provider = e.target.value; show(); } },
+    h('option', { value: 'gemini', selected: provider === 'gemini' }, 'Google Gemini (free)'),
+    h('option', { value: 'claude', selected: provider === 'claude' }, 'Anthropic Claude (paid)'));
+  async function saveAll() {
+    await S.setKV('aiProvider', provider); await S.setKV('geminiKey', gKey.value.trim()); await S.setKV('anthropicKey', cKey.value.trim());
+  }
+  async function test() {
+    await saveAll(); status.textContent = 'Checking…';
+    try {
+      if (provider === 'gemini') {
+        if (!gKey.value.trim()) { status.textContent = 'Paste a Gemini key first.'; return; }
+        const models = await geminiModels(gKey.value.trim());
+        status.textContent = models.length ? '✅ The key works.' : '❌ The key works, but no Gemini model is available to it.';
+      } else {
+        const r = await fetch('https://api.anthropic.com/v1/models/' + AI_MODEL, { headers: { 'x-api-key': cKey.value.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } });
+        status.textContent = r.ok ? '✅ The key works.' : r.status === 401 ? '❌ That key was not accepted.' : '❌ Claude answered with error ' + r.status + '.';
+      }
+    } catch (e) { status.textContent = '❌ ' + (e.message || 'Could not check the key. Is the internet on?'); }
+  }
+  show();
+  return h('section', { class: 'panel' }, h('h2', {}, '🪄 AI helper'),
+    h('p', { class: 'muted' }, 'The 🪄 Describe it button sends what she says or types to an AI, which builds a design from KidPrint\u2019s shapes. Keys are kept only on this device, in this copy of the app (the Pi copy and the web copy each need it once).'),
+    h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Which AI'), pick),
+    gBox, cBox,
     h('div', { class: 'row' },
-      h('button', { class: 'btn', onclick: async () => { await S.setKV('anthropicKey', key.value.trim()); toast(key.value.trim() ? 'Saved. 🪄 Describe it is ready!' : 'AI helper turned off', 'good'); } }, 'Save'),
-      h('button', { class: 'btn ghost', onclick: async () => {
-        status.textContent = 'Checking…';
-        try {
-          const r = await fetch('https://api.anthropic.com/v1/models/' + AI_MODEL, { headers: { 'x-api-key': key.value.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } });
-          status.textContent = r.ok ? '✅ The key works.' : r.status === 401 ? '❌ That key was not accepted.' : '❌ Claude answered with error ' + r.status + '.';
-        } catch (e) { status.textContent = '❌ Could not reach Claude. Check the internet connection.'; }
-      } }, 'Test key'),
-      h('button', { class: 'btn ghost', onclick: async () => { key.value = ''; await S.setKV('anthropicKey', ''); toast('AI helper turned off'); } }, 'Remove key')), status);
+      h('button', { class: 'btn', onclick: async () => { await saveAll(); toast('Saved. 🪄 Describe it is ready!', 'good'); } }, 'Save'),
+      h('button', { class: 'btn ghost', onclick: test }, 'Test key')), status);
 }
 
 async function exportBackup() {
