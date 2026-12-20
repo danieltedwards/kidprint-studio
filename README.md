@@ -38,6 +38,6 @@ SV06 defaults: PLA 205 °C / 60 °C bed, 0.4 mm nozzle, 220 × 220 × 250 mm, be
 
 Font: Lilita One (SIL Open Font License, `vendor/OFL.txt`).
 
-## Find designs library
+## Find designs and Import STL
 
-`🔭 Find designs` lists hand-picked models from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) (free and without copyright; NASA does not endorse this app). Each was checked to be a closed, printable mesh and scaled to a good size for the SV06. The app downloads the STL from raw.githubusercontent.com when it's picked. To change the list, edit `scripts/library-list.json` and run `node scripts/library.mjs` (it rebuilds `src/library-data.js` with sizes and thumbnails). Bigger community sites are only linked, for browsing with a grown-up.
+`🔎 Find designs` is a search box that opens Printables or Thingiverse search results in a new tab (neither site has an open API an app can show results from). After downloading a model, `📥 Import STL` on the home screen (or on that page) asks for a project name and opens it in the designer.

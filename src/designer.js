@@ -55,7 +55,6 @@ export async function openDesigner(root, project, nav) {
     h('div', { class: 'pal-grid' }, PALETTE.map(t => h('button', { class: 'pal', title: SHAPES[t].name, onclick: () => add(t) }, h('span', { class: 'pal-ico' }, SHAPES[t].icon), h('span', {}, SHAPES[t].name)))),
     h('button', { class: 'pal wide', onclick: () => add('box', true) }, h('span', { class: 'pal-ico' }, '🕳️'), h('span', {}, 'Hole')),
     h('label', { class: 'pal wide file' }, h('span', { class: 'pal-ico' }, '📥'), h('span', {}, 'Import STL'), h('input', { type: 'file', onchange: importSTL })),
-    h('button', { class: 'pal wide', title: 'Free NASA models and more', onclick: async () => { dirty = true; await save(); nav('#/library/' + project.id); } }, h('span', { class: 'pal-ico' }, '🔭'), h('span', {}, 'Find designs')),
   );
   root.replaceChildren(
     h(designerEl, {},
