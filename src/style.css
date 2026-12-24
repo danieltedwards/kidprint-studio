@@ -230,3 +230,8 @@ code { background: #eef2fa; padding: 1px 6px; border-radius: 6px; }
 .lib-sites { gap: 10px; flex-wrap: wrap; }
 .site-printables { background: #fa6831; color: #fff; }
 .site-thingiverse { background: #248bfb; color: #fff; }
+/* one color at a time */
+.swatch-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px; box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--line); }
+.color-pick { margin-bottom: 6px; }
+.next-color { background: #f3ecff; border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
+.next-color p { margin: 6px 0 10px; }

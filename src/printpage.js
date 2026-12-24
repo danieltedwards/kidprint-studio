@@ -6,8 +6,11 @@ import { designMesh } from './designer.js';
 import { h, toast, download, safeName } from './ui.js';
 import { getKV, setKV, saveProject } from './store.js';
 import { toSTL } from './stl.js';
+import { COLORS } from './templates.js';
 import * as OP from './octoprint.js';
 
+const COLOR_NAMES = ['Blue', 'Red', 'Yellow', 'Green', 'Purple', 'Orange', 'Teal', 'Pink', 'White', 'Gray'];
+const colorName = (c) => COLOR_NAMES[COLORS.indexOf(c)] || 'Other color';
 const TYPE_COLORS = { 1: 0xff5a5f, 2: 0xffb703, 3: 0x4f8cff, 4: 0x9aa4b5, 5: 0x3ccf7a };
 const STRENGTH = [
   { v: 10, label: 'Light', note: 'Uses the least plastic. Good for toys and decorations.' },
@@ -37,17 +40,54 @@ export async function openPrint(root, project, nav, sliceInWorker) {
       h('div', { class: 'legend' }, [['Outer wall', 1], ['Inner wall', 2], ['Top & bottom', 3], ['Infill', 5], ['Skirt/brim', 4]].map(([l, t]) => h('span', {}, h('i', { style: { background: '#' + TYPE_COLORS[t].toString(16).padStart(6, '0') } }), l)))), panel)));
   V.mount(view, stage);
 
-  // show the solid model first
-  try { mesh = await designMesh(project); } catch (e) { console.error(e); }
-  if (!mesh) { panel.replaceChildren(h('p', {}, 'This design has nothing solid to print yet.')); return () => V.unmount(); }
-  const geo = meshToGeometry(THREE, { vertProperties: mesh.verts, triVerts: mesh.tris, numProp: 3 });
-  geo.computeBoundingBox(); const bb = geo.boundingBox; const ctr = bb.getCenter(new THREE.Vector3());
-  geo.translate(-ctr.x, -ctr.y, -bb.min.z);
-  const solid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x4f8cff, flatShading: true, roughness: 0.6 }));
-  stage.add(solid);
-  const size = bb.getSize(new THREE.Vector3());
-  V.view('iso', Math.max(size.x, size.y, size.z));
+  // One color at a time: the printer has one spool, so each color can be its own print.
+  const colors = [...new Set(project.objects.filter(o => !o.hole).map(o => o.color))];
+  const multi = colors.length > 1;
+  let pick = multi && project.printPick && colors.includes(project.printPick) ? project.printPick : null; // null = everything
+  project.printedColors ||= {};
+  let geo = null, solid = null, size = null;
+  async function loadMesh() {
+    mesh = null;
+    try { mesh = await designMesh(project, pick); } catch (e) { console.error(e); }
+    if (solid) { stage.remove(solid); geo.dispose(); solid = null; }
+    if (!mesh) return false;
+    geo = meshToGeometry(THREE, { vertProperties: mesh.verts, triVerts: mesh.tris, numProp: 3 });
+    geo.computeBoundingBox(); const bb = geo.boundingBox; const ctr = bb.getCenter(new THREE.Vector3());
+    geo.translate(-ctr.x, -ctr.y, -bb.min.z);
+    solid = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: pick || (multi ? 0x4f8cff : colors[0] || 0x4f8cff), flatShading: true, roughness: 0.6 }));
+    stage.add(solid);
+    size = bb.getSize(new THREE.Vector3());
+    V.view('iso', Math.max(size.x, size.y, size.z));
+    return true;
+  }
+  if (!(await loadMesh())) { panel.replaceChildren(h('p', {}, 'This design has nothing solid to print yet.')); return () => V.unmount(); }
   let paths = null;
+  async function choose(c) {
+    pick = c; project.printPick = c; result = null;
+    if (paths) { stage.remove(paths); paths.geometry.dispose(); paths = null; }
+    if (!(await loadMesh())) { toast('Those pieces are all cut away by holes.', 'bad'); }
+    renderSettings();
+  }
+  const nextColor = () => colors.find(c => c !== pick && !project.printedColors[c]);
+  function colorPicker() {
+    if (!multi) return '';
+    const count = (c) => project.objects.filter(o => !o.hole && o.color === c).length;
+    const done = colors.filter(c => project.printedColors[c]).length;
+    return h('div', { class: 'color-pick' },
+      h('h4', {}, 'Which pieces?'),
+      h('p', { class: 'muted' }, 'The printer has one spool of plastic at a time. Print one color, swap the spool, then print the next.'),
+      h('div', { class: 'choices' },
+        h('button', { class: 'choice' + (pick ? '' : ' on'), onclick: () => choose(null) }, h('b', {}, '🌈 All together'), h('small', {}, 'one color plastic')),
+        colors.map(c => h('button', { class: 'choice' + (pick === c ? ' on' : ''), onclick: () => choose(c) },
+          h('b', {}, h('i', { class: 'swatch-dot', style: { background: c } }), ' ' + colorName(c), project.printedColors[c] ? ' ✓' : ''),
+          h('small', {}, count(c) + (count(c) === 1 ? ' piece' : ' pieces'))))),
+      done ? h('p', { class: 'muted small' }, `✓ ${done} of ${colors.length} colors made. `, h('button', { class: 'link', onclick: () => { project.printedColors = {}; saveProject(project); renderSettings(); } }, 'Start over')) : '');
+  }
+  function markPrinted() {
+    if (!pick) return;
+    project.printedColors[pick] = Date.now(); saveProject(project);
+    renderResult();
+  }
 
   function showLayers(upto) {
     if (!result) return;
@@ -92,7 +132,8 @@ export async function openPrint(root, project, nav, sliceInWorker) {
     const strength = STRENGTH.reduce((a, b) => Math.abs(b.v - settings.infill) < Math.abs(a.v - settings.infill) ? b : a);
     panel.replaceChildren(
       h('h3', {}, 'How should it print?'),
-      h('p', { class: 'muted' }, `Your design is ${size.x.toFixed(0)} × ${size.y.toFixed(0)} × ${size.z.toFixed(0)} mm.`),
+      colorPicker(),
+      h('p', { class: 'muted' }, (pick ? `The ${colorName(pick).toLowerCase()} pieces are` : 'Your design is') + ` ${size.x.toFixed(0)} × ${size.y.toFixed(0)} × ${size.z.toFixed(0)} mm` + (pick ? `. Load ${colorName(pick).toLowerCase()} plastic for this print.` : '.')),
       h('h4', {}, 'Plastic'),
       h('div', { class: 'choices' }, Object.entries(MATERIALS).map(([k, m]) => h('button', { class: 'choice' + (settings.material === k ? ' on' : ''), onclick: () => { Object.assign(settings, { material: k }, MATERIALS[k]); renderSettings(); } }, h('b', {}, m.label), h('small', {}, `${m.nozzleTemp}°C nozzle`)))),
       h('h4', {}, 'Quality'),
@@ -101,7 +142,7 @@ export async function openPrint(root, project, nav, sliceInWorker) {
       h('div', { class: 'choices' }, STRENGTH.map(s => h('button', { class: 'choice' + (strength === s ? ' on' : ''), onclick: () => { settings.infill = s.v; renderSettings(); } }, h('b', {}, s.label), h('small', {}, s.v + '%')))),
       h('p', { class: 'muted' }, strength.note + ' The inside of a print is mostly air, filled with a criss-cross pattern called infill.'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.brim, onchange: (e) => (settings.brim = e.target.checked) }), ' Brim: add a wide flat edge so tall or tiny things stick to the bed'),
-      h('button', { class: 'btn big go full', onclick: runSlice }, '✨ Make print file'),
+      h('button', { class: 'btn big go full', onclick: runSlice }, pick ? `✨ Make ${colorName(pick).toLowerCase()} print file` : '✨ Make print file'),
       h('details', { class: 'adv' }, h('summary', {}, 'For grown-ups'),
         h('p', { class: 'muted' }, 'Want to use another slicer like Cura, PrusaSlicer or OrcaSlicer? Download the model as an STL file.'),
         h('button', { class: 'btn ghost', onclick: () => download(safeName(project.name) + '.stl', toSTL(mesh.verts, mesh.tris, project.name)) }, '⬇ Download STL')));
@@ -113,7 +154,16 @@ export async function openPrint(root, project, nav, sliceInWorker) {
     // A secure (https) page can't talk to the Pi's plain http address, so only the Pi copy sends wirelessly.
     const blocked = location.protocol === 'https:' && /^http:/.test(OP.base(op));
     const canSend = op.url && op.apiKey && !blocked;
-    const fname = safeName(project.name) + '.gcode';
+    const fname = safeName(project.name + (pick ? ' ' + colorName(pick) : '')) + '.gcode';
+    const gcode = pick ? `; KidPrint: ${colorName(pick)} pieces only\nM117 Load ${colorName(pick)} plastic\n` + result.gcode : result.gcode;
+    const next = pick && nextColor();
+    const up = pick && project.printedColors[pick]
+      ? h('div', { class: 'next-color' },
+        next ? [h('b', {}, '🔄 Next up: ', h('i', { class: 'swatch-dot', style: { background: next } }), ' ' + colorName(next) + ' pieces'),
+          h('p', {}, `When this print is done, take it off the bed, unload the ${colorName(pick).toLowerCase()} plastic, and load ${colorName(next).toLowerCase()}. Then tap the button below.`),
+          h('button', { class: 'btn big full', onclick: () => choose(next) }, `Next: ${colorName(next)} pieces →`)]
+          : [h('b', {}, '🎉 That was the last color!'), h('p', {}, 'When it\u2019s done, put all the pieces together.')])
+      : '';
     panel.replaceChildren(
       h('h3', {}, errs.length ? '⚠️ Almost ready' : '🎉 Ready to print!'),
       result.warnings.map(w => h('div', { class: 'warn-box ' + w.level }, w.text)),
@@ -123,8 +173,10 @@ export async function openPrint(root, project, nav, sliceInWorker) {
         stat('🍰', st.layers, 'layers'),
         stat('💲', '$' + st.cost.toFixed(2), 'plastic cost')),
       h('p', { class: 'fact' }, `Fun fact: each layer is ${st.layerHeight} mm thick. A sheet of paper is about 0.1 mm, so each layer is as thin as ${Math.round(st.layerHeight / 0.1)} sheets of paper! Drag the slider to watch your design get built up layer by layer.`),
-      h('h4', {}, 'Send it to the printer'),
-      h('button', { class: 'btn big full', onclick: () => { download(fname, result.gcode, 'text/plain'); toast('Saved! Copy ' + fname + ' to the SD card.'); } }, '💾 Save for SD card'),
+      up,
+      h('h4', {}, pick ? `Send the ${colorName(pick).toLowerCase()} pieces to the printer` : 'Send it to the printer'),
+      pick ? h('div', { class: 'warn-box' }, h('i', { class: 'swatch-dot', style: { background: pick } }), ` Is ${colorName(pick).toLowerCase()} plastic loaded in the printer?`) : '',
+      h('button', { class: 'btn big full', onclick: () => { download(fname, gcode, 'text/plain'); toast('Saved! Copy ' + fname + ' to the SD card.'); markPrinted(); } }, '💾 Save for SD card'),
       h('p', { class: 'muted small' }, 'It goes to Files → Downloads. Copy it to the printer\u2019s microSD card (on iPad: a Lightning to SD card reader), put the card in the printer, and pick it with the knob.'),
       h('button', { class: 'btn big go full', disabled: !canSend, title: canSend ? '' : 'Set up the Raspberry Pi first (Grown-up settings)', onclick: () => send(fname, true) }, '📡 Send to printer & start'),
       canSend ? h('button', { class: 'btn ghost full', onclick: () => send(fname, false) }, 'Send to printer, start later') : h('p', { class: 'muted small' }, blocked ? 'To print over Wi-Fi, open KidPrint from the Pi: http://octopi.local/plugin/kidprint/' : 'Wireless printing turns on after the Raspberry Pi is set up. See Grown-up settings.'),
@@ -135,9 +187,10 @@ export async function openPrint(root, project, nav, sliceInWorker) {
   async function send(fname, start) {
     try {
       toast('Sending to the printer…');
-      await OP.upload(op, fname, result.gcode, start);
+      await OP.upload(op, fname, pick ? `M117 Load ${colorName(pick)} plastic\n` + result.gcode : result.gcode, start);
+      if (pick) { project.printedColors[pick] = Date.now(); await saveProject(project); }
       toast(start ? 'Printing! 🎉 Watch it on the Printer page.' : 'Sent! Start it from the Printer page.', 'good');
-      if (start) nav('#/printer');
+      if (start && !(pick && nextColor())) nav('#/printer'); else renderResult();
     } catch (e) {
       console.error(e);
       toast('Could not reach the printer: ' + e.message + '. Is the Pi turned on?', 'bad');
@@ -145,5 +198,5 @@ export async function openPrint(root, project, nav, sliceInWorker) {
   }
 
   renderSettings();
-  return () => { if (paths) paths.geometry.dispose(); geo.dispose(); V.unmount(); };
+  return () => { if (paths) paths.geometry.dispose(); geo?.dispose(); V.unmount(); };
 }

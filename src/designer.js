@@ -460,10 +460,12 @@ export async function openDesigner(root, project, nav) {
 }
 
 // Combine the whole design into one printable mesh.
-export async function designMesh(project) {
+// Pass a color to get only the solid pieces of that color (holes still cut them), for one-color-at-a-time printing.
+export async function designMesh(project, color = null) {
   const meshes = {};
-  for (const o of project.objects) if (o.type === 'mesh' && !meshes[o.params.meshId]) meshes[o.params.meshId] = await getMesh(o.params.meshId);
-  const man = combine(project.objects, meshes);
+  const objects = color ? project.objects.filter(o => o.hole || o.color === color) : project.objects;
+  for (const o of objects) if (o.type === 'mesh' && !meshes[o.params.meshId]) meshes[o.params.meshId] = await getMesh(o.params.meshId);
+  const man = combine(objects, meshes);
   if (!man) return null;
   const m = man.getMesh(); man.delete();
   return { verts: m.vertProperties.slice(), tris: m.triVerts.slice() };
