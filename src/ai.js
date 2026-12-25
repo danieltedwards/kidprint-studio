@@ -14,6 +14,7 @@ export const SCHEMA = {
   type: 'object',
   properties: {
     name: { type: 'string', description: 'Short fun project name, 1-4 words' },
+    fit: { type: 'string', enum: ['good', 'too_detailed'], description: 'good = basic shapes can make this well. too_detailed = it is a realistic, detailed or organic thing (a real character, face, animal, vehicle model, costume piece, detailed prop) that basic shapes can only make as a simple toy version.' },
     kid_message: { type: 'string', description: 'One or two short, cheerful sentences to an 8-year-old about what you built, with one simple STEM idea in it.' },
     objects: {
       type: 'array',
@@ -34,7 +35,7 @@ export const SCHEMA = {
       },
     },
   },
-  required: ['name', 'kid_message', 'objects'],
+  required: ['name', 'fit', 'kid_message', 'objects'],
   additionalProperties: false,
 };
 
@@ -60,6 +61,12 @@ How shapes sit before rotation (pos is the CENTRE of the shape's bounding box):
 
 Holes: set hole true and the shape becomes empty space. A hole only cuts the solid shapes listed BEFORE it, so list holes after the solids they cut and before any solid that must stay whole.
 
+Building it right (check every part before answering):
+- Plan from the bed up. For each part work out its bottom and top: bottom = pos z - height/2, top = pos z + height/2 (for a sphere or rotated part use its real height). A part that sits on another must have its bottom 0.5-1 mm below the top of the part under it.
+- No floating parts: every solid must overlap the bed or another solid. Side parts (ears, handles, fins) must sink 1-2 mm into the body they attach to.
+- Holes must sit inside the solids they cut. Don't use a hole bigger than the thing it cuts, and don't add holes that cut nothing.
+- Keep it simple: usually 4-15 shapes. A few well-placed shapes look better than many messy ones.
+
 Printability rules:
 - Something must touch the bed: the lowest solid should have its bottom at z = 0 (e.g. a box with h 10 has pos z 5). Make a flat, wide base on the bed.
 - Parts must touch or overlap (by about 1 mm) so the print is one connected piece, unless the user wants separate pieces.
@@ -68,6 +75,7 @@ Printability rules:
 - Keep it small and quick: usually 30-120 mm across and under 2 hours of printing. Use 3-25 shapes. Simple and recognisable beats detailed.
 - Text should be at least 6 mm tall and 1-2 mm raised.
 
+Some ideas are too detailed for basic shapes: realistic characters, faces, animals, helmets and costume pieces, detailed vehicles or props. For those set fit to "too_detailed", build a simple, chunky toy-style version that is still clearly that kind of thing, and say in kid_message that it is a simple version. For famous characters or brands, make an original, generic version (for example "a space soldier helmet") rather than copying the real design.
 Talk to the child in kid_message like a friendly maker buddy: short words, no jargon, one tiny STEM idea (shapes, balance, gears, measuring...). Pick bright colours that fit. Never ask questions back; always build your best guess.
 When asked to change an existing design, keep everything the user did not ask to change, and return the whole updated design.`;
 
@@ -191,6 +199,7 @@ export function toObjects(design, { recenter = true } = {}) {
     });
     objs.push(o);
   }
+  tidy(objs);
   // Rest the design on the bed and centre it.
   let minZ = Infinity, minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const o of objs) {
@@ -202,6 +211,47 @@ export function toObjects(design, { recenter = true } = {}) {
     for (const o of objs) { o.pos[0] = +(o.pos[0] + dx).toFixed(2); o.pos[1] = +(o.pos[1] + dy).toFixed(2); o.pos[2] = +(o.pos[2] - minZ).toFixed(2); }
   }
   return objs;
+}
+
+// Fix the most common AI slips: holes that cut nothing, parts floating in the air, designs too big for the bed.
+function boxOf(o) { try { return objectBounds(o); } catch { return null; } }
+const overlaps = (a, b, pad = 0) => a.min[0] - pad < b.max[0] && a.max[0] + pad > b.min[0] && a.min[1] - pad < b.max[1] && a.max[1] + pad > b.min[1] && a.min[2] - pad < b.max[2] && a.max[2] + pad > b.min[2];
+export function tidy(objs) {
+  // 1. A hole only cuts solids listed before it: drop holes that touch none of them.
+  for (let i = objs.length - 1; i >= 0; i--) {
+    const o = objs[i]; if (!o.hole) continue;
+    const hb = boxOf(o); if (!hb) { objs.splice(i, 1); continue; }
+    if (!objs.slice(0, i).some(s => !s.hole && (() => { const b = boxOf(s); return b && overlaps(hb, b); })())) objs.splice(i, 1);
+  }
+  // 2. Too big for the SV06 bed: shrink everything evenly.
+  const solids = objs.filter(o => !o.hole);
+  const all = solids.map(boxOf).filter(Boolean);
+  if (all.length) {
+    const span = [0, 1, 2].map(k => Math.max(...all.map(b => b.max[k])) - Math.min(...all.map(b => b.min[k])));
+    const k = Math.min(1, 200 / span[0], 200 / span[1], 230 / span[2]);
+    if (k < 0.98) for (const o of objs) scaleObject(o, k);
+  }
+  // 3. Floating parts: drop each one onto the highest part below it (or the bed), lowest first.
+  const order = solids.map(o => ({ o, b: boxOf(o) })).filter(x => x.b).sort((a, b) => a.b.min[2] - b.b.min[2]);
+  const minZ = order.length ? order[0].b.min[2] : 0;
+  for (const x of order) {
+    const others = order.filter(y => y !== x);
+    if (x.b.min[2] - minZ < 0.5 || others.some(y => overlaps(x.b, y.b, 0.3))) continue;
+    let rest = minZ;
+    for (const y of others) {
+      const xyHit = x.b.min[0] < y.b.max[0] && x.b.max[0] > y.b.min[0] && x.b.min[1] < y.b.max[1] && x.b.max[1] > y.b.min[1];
+      if (xyHit && y.b.max[2] <= x.b.min[2] + 0.01) rest = Math.max(rest, y.b.max[2] - 0.8);
+    }
+    const dz = x.b.min[2] - Math.max(rest, minZ);
+    x.o.pos[2] = +(x.o.pos[2] - dz).toFixed(2); x.b = boxOf(x.o) || x.b;
+  }
+}
+function scaleObject(o, k) {
+  for (const [p, v] of Object.entries(o.params)) {
+    const info = PARAM_INFO[p] || {};
+    if (p === 'toothSize' || (info.unit === 'mm' && typeof v === 'number')) o.params[p] = +Math.min(info.max ?? 999, Math.max(info.min ?? 0, v * k)).toFixed(2);
+  }
+  o.pos = o.pos.map(v => +(v * k).toFixed(2));
 }
 
 // Describe the design in the same shape language, for "change my design" requests.

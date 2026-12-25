@@ -6,6 +6,7 @@ import { designMesh } from './designer.js';
 import { toSTL } from './stl.js';
 import { h, toast, download, safeName } from './ui.js';
 import * as S from './store.js';
+import { importToNewProject } from './librarypage.js';
 
 const IDEAS = ['a rocket ship with three fins', 'a name tag that says MIA with a star', 'a little house with a pointy roof and a door', 'a pencil holder shaped like a castle', 'a spinning top', 'a turtle'];
 const MAX_CHANGES = 3;
@@ -33,6 +34,13 @@ export async function openAI(root, nav, projectId) {
     h('button', { class: 'btn big go', onclick: () => finish('print') }, '🖨️ Print it!'),
     h('button', { class: 'btn ghost small', title: 'For grown-ups: download a 3D model file', onclick: stl }, '⬇ STL'));
   const counter = h('small', { class: 'muted' });
+  // Realistic characters and detailed props can't be made well from basic shapes: say so and point to real models.
+  const tooDetailed = h('div', { class: 'warn-box', style: { display: 'none' } },
+    h('b', {}, '🧩 This is a simple toy version. '),
+    'Realistic, detailed things (characters, helmets, animals, vehicles) need a real 3D model. Find one made by other makers, then bring it in:',
+    h('div', { class: 'row', style: { marginTop: '8px', gap: '8px', flexWrap: 'wrap' } },
+      h('button', { class: 'btn small', onclick: () => nav('#/library') }, '🔎 Find designs'),
+      h('button', { class: 'btn small ghost', onclick: () => importToNewProject(nav) }, '📥 Import STL')));
 
   root.replaceChildren(h('div', { class: 'ai-page' },
     h('header', { class: 'bar' },
@@ -40,7 +48,7 @@ export async function openAI(root, nav, projectId) {
       h('b', { class: 'proj-name' }, '🪄 Describe it'), h('div', { class: 'grow' })),
     h('div', { class: 'ai-work' },
       view,
-      h('div', { class: 'ai-side' }, bubble, key ? askRow : needKey(), doneRow, counter))));
+      h('div', { class: 'ai-side' }, bubble, tooDetailed, key ? askRow : needKey(), doneRow, counter))));
 
   if (existing) { showPreview(); }
 
@@ -62,6 +70,7 @@ export async function openAI(root, nav, projectId) {
       objects = objs; name = existing?.name || design.name || 'My AI design';
       if (gone) return;
       bubble.textContent = design.kid_message || 'Here it is!';
+      tooDetailed.style.display = design.fit === 'too_detailed' ? '' : 'none';
       input.value = ''; changes++;
       showPreview();
       doneRow.style.display = '';

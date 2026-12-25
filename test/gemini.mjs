@@ -4,7 +4,7 @@ const url = 'file://' + process.cwd() + '/dist/kidprint.html';
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
 const errs = []; page.on('pageerror', e => errs.push(e.message));
-const design = { name: 'Rocket', kid_message: 'Gemini built a rocket!', objects: [
+const design = { name: 'Rocket', fit: process.env.FIT || 'good', kid_message: 'Gemini built a rocket!', objects: [
   { type: 'cylinder', name: 'Body', params: [{ name: 'dia', value: 20 }, { name: 'h', value: 50 }], pos: { x: 0, y: 0, z: 25 }, rot: { x: 0, y: 0, z: 0 }, hole: false, color: 'white' },
   { type: 'cone', name: 'Nose', params: [{ name: 'dia', value: 20 }, { name: 'h', value: 18 }], pos: { x: 0, y: 0, z: 59 }, rot: { x: 0, y: 0, z: 0 }, hole: false, color: 'red' }] };
 const log = [];
@@ -27,6 +27,6 @@ await page.goto(url + '#/ai'); await page.waitForSelector('.ai-input');
 await page.fill('.ai-input', 'a rocket'); await page.click('button:has-text("✨ Build it")');
 await page.waitForSelector('text=Gemini built a rocket', { timeout: 20000 });
 await page.fill('.ai-input', 'taller'); await page.click('button:has-text("✨ Change it")'); await page.waitForTimeout(1500);
-console.log(log.join(' | ')); console.log('errors', errs);
+console.log(log.join(' | ')); console.log('banner visible', await page.locator('text=This is a simple toy version').isVisible()); console.log('errors', errs);
 await page.screenshot({ path: '/tmp/g1.png' });
 await browser.close();
