@@ -27,8 +27,11 @@ export async function openAI(root, nav, projectId) {
   const bubble = h('div', { class: 'ai-bubble' }, existing ? `Tell me what to change about "${existing.name}".` : 'Tell me what you want to make! Say it or type it, then press ✨ Build it.');
   const input = h('textarea', { class: 'input ai-input', rows: 3, placeholder: existing ? 'Like: make it twice as tall, or add a handle' : 'Like: ' + IDEAS[Math.floor(Math.random() * IDEAS.length)] });
   const mic = micButton(input);
+  let attached = null; // { mime, data, name, thumb } sent with the next message
+  const chip = h('div', { class: 'ai-file', style: { display: 'none' } });
+  const picBtn = h('button', { class: 'btn ghost', title: 'Show the AI helper a picture or PDF', onclick: attach }, '📷 Picture');
   const go = h('button', { class: 'btn big go', onclick: build }, existing ? '✨ Change it' : '✨ Build it');
-  const askRow = h('div', { class: 'ai-ask' }, input, h('div', { class: 'row' }, mic, go));
+  const askRow = h('div', { class: 'ai-ask' }, chip, input, h('div', { class: 'row' }, mic, picBtn, go));
   const doneRow = h('div', { class: 'ai-done row', style: { display: 'none' } },
     h('button', { class: 'btn big', onclick: () => finish('design') }, existing ? '✅ Keep it' : '🎨 Open in designer'),
     h('button', { class: 'btn big go', onclick: () => finish('print') }, '🖨️ Print it!'),
@@ -53,7 +56,7 @@ export async function openAI(root, nav, projectId) {
   if (existing) { showPreview(); }
 
   async function build() {
-    const said = input.value.trim();
+    const said = input.value.trim() || (attached ? 'Make the thing in this picture.' : '');
     if (!said) { toast('Say or type your idea first!', 'bad'); input.focus(); return; }
     if (busy) return; busy = true; mic.stop?.();
     go.disabled = true; go.textContent = '🧠 Thinking…';
@@ -63,10 +66,12 @@ export async function openAI(root, nav, projectId) {
       ? `Here is my design right now:\n${JSON.stringify({ name, objects: fromObjects(objects) })}\n\nPlease change it: ${said}`
       : convo.length ? `Please change it: ${said}` : `Please build: ${said}`;
     try {
-      const design = await askAI([...convo, { role: 'user', content: turn }], setup);
+      const msg = { role: 'user', content: turn, ...(attached ? { files: [{ mime: attached.mime, data: attached.data }] } : {}) };
+      const design = await askAI([...convo, msg], setup);
       const objs = [...kept, ...toObjects(design, { recenter: !existing })];
       if (!objs.some(o => !o.hole && o.type !== 'mesh') && !kept.length) throw new AIError('The AI helper came back empty-handed. Try saying it another way!');
-      convo.push({ role: 'user', content: turn }, { role: 'assistant', content: JSON.stringify(design) });
+      convo.push(msg, { role: 'assistant', content: JSON.stringify(design) });
+      attached = null; chip.style.display = 'none';
       objects = objs; name = existing?.name || design.name || 'My AI design';
       if (gone) return;
       bubble.textContent = design.kid_message || 'Here it is!';
@@ -81,6 +86,21 @@ export async function openAI(root, nav, projectId) {
       if (!gone) bubble.textContent = e instanceof AIError ? e.message : 'Oops, something went wrong. Try again!';
       go.textContent = convo.length || existing ? '✨ Change it' : '✨ Build it';
     } finally { clearInterval(tick); busy = false; go.disabled = false; view.classList.remove('busy'); }
+  }
+
+  // Pick a picture or PDF for the AI helper to look at. Photos are shrunk first so they send quickly.
+  function attach() {
+    const fi = h('input', { type: 'file', accept: 'image/*,application/pdf,.pdf', style: { display: 'none' } });
+    fi.addEventListener('change', async () => {
+      const f = fi.files[0]; fi.remove(); if (!f) return;
+      try { attached = await readForAI(f); }
+      catch (e) { console.error(e); toast(e.message || 'Sorry, that file could not be opened.', 'bad'); return; }
+      chip.replaceChildren(attached.thumb ? h('img', { src: attached.thumb, alt: '' }) : h('span', {}, '📄'), h('span', { class: 'grow' }, f.name.slice(0, 40)),
+        h('button', { class: 'btn ghost small', title: 'Remove', onclick: () => { attached = null; chip.style.display = 'none'; } }, '✕'));
+      chip.style.display = '';
+      if (!input.value.trim()) input.placeholder = 'Say what to make from it, or just press ✨ Build it';
+    });
+    document.body.append(fi); fi.click();
   }
 
   function showPreview() {
@@ -145,4 +165,21 @@ function micButton(input) {
   function stop() { if (rec) { const r = rec; rec = null; try { r.stop(); } catch { /* ignore */ } } b.classList.remove('on'); b.textContent = '🎤 Talk'; }
   b.stop = stop;
   return b;
+}
+
+async function readForAI(f) {
+  const b64 = (buf) => { let s = ''; const a = new Uint8Array(buf); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
+  if (/pdf$/i.test(f.type) || /\.pdf$/i.test(f.name)) {
+    if (f.size > 15e6) throw new Error('That PDF is too big. Try one under 15 MB.');
+    return { mime: 'application/pdf', data: b64(await f.arrayBuffer()), name: f.name };
+  }
+  const url = URL.createObjectURL(f);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Sorry, that picture could not be opened. Try a JPG or PNG.')); i.src = url; });
+    const s = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    const jpg = c.toDataURL('image/jpeg', 0.85);
+    return { mime: 'image/jpeg', data: jpg.split(',')[1], name: f.name, thumb: jpg };
+  } finally { URL.revokeObjectURL(url); }
 }

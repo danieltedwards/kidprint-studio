@@ -77,3 +77,35 @@ export function previewParts(objects, meshes) {
   });
   return parts;
 }
+
+// One color's pieces printed on their own: anything up in the air (a hat that sits on a head, a piece
+// that presses into a pocket) is set down flat on the bed. If pieces then bump into each other, they
+// are laid out side by side.
+export function layPiecesFlat(man) {
+  const parts = man.decompose();
+  const boxes = parts.map(p => p.boundingBox());
+  const lifted = boxes.some(b => b.min[2] > 0.05);
+  if (!lifted) { parts.forEach(p => p.delete()); return { man, moved: false }; }
+  man.delete();
+  const gap = 4;
+  const hit = (a, b) => a.min[0] < b.max[0] + gap && b.min[0] < a.max[0] + gap && a.min[1] < b.max[1] + gap && b.min[1] < a.max[1] + gap;
+  const overlap = boxes.some((a, i) => boxes.some((b, j) => j > i && hit(a, b)));
+  let placed;
+  if (!overlap) placed = parts.map((p, i) => p.translate([0, 0, -boxes[i].min[2]]));
+  else {
+    // shelf packing: biggest first, rows across the bed
+    const order = parts.map((p, i) => i).sort((a, b) => (boxes[b].max[1] - boxes[b].min[1]) - (boxes[a].max[1] - boxes[a].min[1]));
+    let x = 0, y = 0, rowH = 0; const spots = [];
+    for (const i of order) {
+      const b = boxes[i], w = b.max[0] - b.min[0], d = b.max[1] - b.min[1];
+      if (x > 0 && x + w > 210) { x = 0; y += rowH + gap; rowH = 0; }
+      spots[i] = [x - b.min[0], y - b.min[1], -b.min[2]]; x += w + gap; rowH = Math.max(rowH, d);
+    }
+    placed = parts.map((p, i) => p.translate(spots[i]));
+  }
+  parts.forEach(p => p.delete());
+  const all = M.Manifold.union(placed); placed.forEach(p => p.delete());
+  const bb = all.boundingBox();
+  const out = all.translate([-(bb.min[0] + bb.max[0]) / 2, -(bb.min[1] + bb.max[1]) / 2, 0]); all.delete();
+  return { man: out, moved: true };
+}

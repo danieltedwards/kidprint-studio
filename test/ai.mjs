@@ -23,7 +23,7 @@ await page.click('.ai-btn'); await page.waitForSelector('.ai-page');
 await page.screenshot({ path: '/tmp/a0.png' });
 console.log('no key:', await page.locator('.warn-box').count());
 await page.goto(url + '#/settings'); await page.waitForSelector('text=AI helper');
-await page.selectOption('section:has-text("AI helper") select', 'claude'); await page.fill('input[placeholder^="sk-ant"]', 'sk-ant-test'); await page.click('section:has-text("AI helper") >> button:text-is("Save")'); await page.waitForSelector('text=Describe it is ready');
+await page.selectOption('select:has(option[value=claude])', 'claude'); await page.fill('input[placeholder^="sk-ant"]', 'sk-ant-test'); await page.click('section:has(input[placeholder^="sk-ant"]) >> button:text-is("Save")'); await page.waitForSelector('text=Describe it is ready');
 await page.goto(url + '#/ai'); await page.waitForSelector('.ai-input');
 await page.fill('.ai-input', 'a rocket with three fins'); await page.click('button:has-text("✨ Build it")'); await page.waitForTimeout(4000); console.log('bubble', await page.locator('.ai-bubble').textContent(), calls, errs);
 await page.waitForSelector('text=Here is your rocket', { timeout: 20000 }); await page.waitForTimeout(500);
@@ -39,7 +39,7 @@ await page.click('text=🪄 Ask AI'); await page.waitForSelector('.ai-input'); a
 await page.screenshot({ path: '/tmp/a3.png' });
 await page.fill('.ai-input', 'taller'); await page.click('button:has-text("✨ Change it")'); await page.waitForSelector('text=Now it is purple', { timeout: 20000 });
 console.log('edit first msg starts', lastBody.messages[0].content.slice(0, 40));
-await page.click('button:has-text("🖨️ Print it!")'); await page.waitForSelector('text=Make print file', { timeout: 20000 });
-await page.click('text=Make print file'); await page.waitForSelector('text=Save for SD card', { timeout: 120000 });
+await page.click('button:has-text("🖨️ Print it!")'); await page.waitForSelector('button.go:has-text("print file")', { timeout: 20000 });
+await page.click('button.go:has-text("print file")'); await page.waitForSelector('text=Save for SD card', { timeout: 120000 });
 console.log('sliced ok'); console.log('errors:', errs);
 await browser.close();

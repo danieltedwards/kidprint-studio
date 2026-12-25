@@ -41,3 +41,13 @@ Font: Lilita One (SIL Open Font License, `vendor/OFL.txt`).
 ## Find designs and Import STL
 
 `🔎 Find designs` is a search box that opens Printables or Thingiverse search results in a new tab (neither site has an open API an app can show results from). After downloading a model, `📥 Import STL` on the home screen (or on that page) asks for a project name and opens it in the designer.
+
+## Picture to 3D, and colors at once
+
+- **📷 Picture to 3D** (home screen, `#/picture`): pick a JPG/PNG/any image or a PDF (first page). It runs fully on the device:
+  - ✂️ *Cut-out shape*: the picture's outline as one flat piece (background found from the picture's edges; "Pickiness" slider).
+  - 🧩 *Color puzzle*: a base with pockets plus one piece per color (0.2 mm clearance), so a one-spool printer can make a multi-color picture one color at a time.
+  - 💡 *Light picture*: a lithophane (dark = thick, 0.8–3 mm) with a stiff frame.
+  - Parts thinner than 1.2 mm are removed so everything prints with a 0.4 mm nozzle. PDFs are read with pdf.js.
+- **Describe it** can also take a picture or PDF (📷 Picture button); it is sent with the request to Gemini or Claude.
+- **Grown-ups → Colors it can print at once** (default 1). With 1, the AI helper is told to make each color a chunky flat-bottomed piece, and the Print page lays each color's pieces flat on the bed (and side by side if they would bump).

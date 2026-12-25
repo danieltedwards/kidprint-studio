@@ -15,7 +15,7 @@ await page.route('https://generativelanguage.googleapis.com/**', async (route) =
     { name: 'models/gemini-3.8-flash', supportedGenerationMethods: ['generateContent'] },
     { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] }] }) }); }
   const body = JSON.parse(route.request().postData()); const model = u.match(/models\/([^:]+)/)[1];
-  log.push(model + (body.generationConfig.responseJsonSchema ? '+schema' : '') + ' turns=' + body.contents.length);
+  log.push(model + (body.generationConfig.responseJsonSchema ? '+schema' : '') + ' turns=' + body.contents.length + ' parts=' + body.contents[0].parts.map(p => p.inlineData ? p.inlineData.mimeType : 'text').join('+') + (/ONE spool/.test(body.systemInstruction.parts[0].text) ? ' oneSpool' : ''));
   if (model === 'gemini-3.8-flash') return route.fulfill({ status: 429, headers: cors, contentType: 'application/json', body: JSON.stringify({ error: { code: 429, message: 'Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: gemini-3.8-flash', status: 'RESOURCE_EXHAUSTED' } }) });
   return route.fulfill({ status: 200, headers: cors, contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: 'thinking', thought: true }, { text: JSON.stringify(design) }] }, finishReason: 'STOP' }] }) });
 });
@@ -24,7 +24,8 @@ await page.screenshot({ path: '/tmp/g0.png', fullPage: true });
 await page.fill('input[placeholder^="AIza"]', 'AIzaTEST'); await page.click('section:has-text("AI helper") >> text=Test key');
 await page.waitForSelector('text=The key works'); console.log('test ok');
 await page.goto(url + '#/ai'); await page.waitForSelector('.ai-input');
-await page.fill('.ai-input', 'a rocket'); await page.click('button:has-text("✨ Build it")');
+const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click('button:has-text("📷 Picture")')]); await ch.setFiles('/tmp/pic/rocket.png');
+await page.waitForSelector('.ai-file img'); await page.click('button:has-text("✨ Build it")');
 await page.waitForSelector('text=Gemini built a rocket', { timeout: 20000 });
 await page.fill('.ai-input', 'taller'); await page.click('button:has-text("✨ Change it")'); await page.waitForTimeout(1500);
 console.log(log.join(' | ')); console.log('banner visible', await page.locator('text=This is a simple toy version').isVisible()); console.log('errors', errs);

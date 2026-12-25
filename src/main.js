@@ -8,6 +8,8 @@ import { TEMPLATES } from './templates.js';
 import { openDesigner, renderThumb } from './designer.js';
 import { openPrint } from './printpage.js';
 import { openAI } from './aipage.js';
+import { openPicture } from './picturepage.js';
+import { initPicture } from './picture.js';
 import { openLibrary, importToNewProject } from './librarypage.js';
 import { MODEL as AI_MODEL, geminiModels } from './ai.js';
 import { LEARN } from './learn.js';
@@ -52,8 +54,9 @@ async function route() {
   const [, page, id] = (location.hash || '#/').split('/');
   window.scrollTo(0, 0);
   try {
-    if ((page === 'design' || page === 'print' || page === 'ai') && !hasWebGL) { noWebGL(); return; }
+    if ((page === 'design' || page === 'print' || page === 'ai' || page === 'picture') && !hasWebGL) { noWebGL(); return; }
     if (page === 'ai') { cleanup = await openAI(app, nav, id); return; }
+    if (page === 'picture') { cleanup = await openPicture(app, nav); return; }
     if (page === 'design') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openDesigner(app, p, nav); }
     else if (page === 'print') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openPrint(app, p, nav, sliceInWorker); }
     else if (page === 'library') cleanup = await openLibrary(app, nav, topbar);
@@ -92,6 +95,7 @@ async function dashboard() {
       h('div', { class: 'row' },
         h('button', { class: 'btn big hero-btn', onclick: async () => { const n = await ask('New project', 'What are you making?', 'My Invention'); if (n) createProject(n, null); } }, '🎨 Start a new 3D design'),
         h('button', { class: 'btn big ai-btn', onclick: () => nav('#/ai') }, '🪄 Describe it'),
+        h('button', { class: 'btn big pic-btn', onclick: () => nav('#/picture') }, '📷 Picture to 3D'),
         h('button', { class: 'btn big lib-btn', onclick: () => importToNewProject(nav) }, '📥 Import STL'),
         h('button', { class: 'btn big lib-btn2', onclick: () => nav('#/library') }, '🔎 Find designs'),
         h('button', { class: 'link', onclick: async () => { const n = await ask('What is your name?', 'Your name', maker); if (n != null) { await S.setKV('makerName', n.trim()); route(); } } }, maker ? 'Change name' : 'Tell me your name'))),
@@ -142,6 +146,7 @@ async function settingsPage() {
   const url = h('input', { class: 'input', value: op.url, placeholder: 'http://octopi.local' });
   const key = h('input', { class: 'input', value: op.apiKey, type: 'password', placeholder: 'OctoPrint application key' });
   const fileIn = h('input', { type: 'file', accept: '.json', style: { display: 'none' }, onchange: importBackup });
+  const colorsAtOnce = (await S.getKV('colorsAtOnce')) || 1;
   app.replaceChildren(topbar('settings'), h('main', { class: 'page narrow' },
     h('h1', {}, '⚙ Grown-up settings'),
     h('section', { class: 'panel' }, h('h2', {}, 'Printer: Sovol SV06'),
@@ -152,6 +157,10 @@ async function settingsPage() {
         num('speedOuter', 'Outer wall speed', 'mm/s'), num('speedWall', 'Inner wall speed', 'mm/s'), num('speedInfill', 'Infill speed', 'mm/s'), num('speedFirst', 'First layer speed', 'mm/s')),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.levelEachPrint, onchange: (e) => (s.levelEachPrint = e.target.checked) }),
         ' Probe the bed before every print (G29). Turn off to use the mesh saved on the printer (M420 S1) and start faster.'),
+      h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Colors it can print at once'),
+        h('select', { class: 'input', onchange: async (e) => { await S.setKV('colorsAtOnce', +e.target.value); toast('Saved', 'good'); } },
+          [[1, '1 color (one spool, like the stock SV06)'], [2, '2 colors (multi-color add-on)'], [3, '3 colors'], [4, '4 colors']].map(([v, l]) => h('option', { value: v, selected: colorsAtOnce === v }, l)))),
+      h('p', { class: 'muted small' }, 'With 1 color, the AI helper builds each color as its own piece that prints flat and fits onto the others, and the Print page prints one color at a time, laying each piece flat on the bed.'),
       h('button', { class: 'btn', onclick: async () => { await S.setKV('printSettings', s); toast('Saved printer settings', 'good'); } }, 'Save printer settings')),
     h('section', { class: 'panel' }, h('h2', {}, 'Wireless printing (Raspberry Pi + OctoPrint)'),
       h('p', { class: 'muted' }, 'Not set up yet? Follow the ', h('a', { href: '#/learn/pi' }, 'Raspberry Pi project guide'), ' together. Until then, use "Save for SD card".'),
@@ -287,7 +296,7 @@ function noWebGL() {
 (async () => {
   app.replaceChildren(h('div', { class: 'loading' }, '🧊 Loading KidPrint Studio…'));
   const wasm = await Module({ wasmBinary: wasmBinary.slice() });
-  wasm.setup(); initShapes(wasm); initScene(wasm);
+  wasm.setup(); initShapes(wasm); initScene(wasm); initPicture(wasm);
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   window.addEventListener('hashchange', route);
   route();

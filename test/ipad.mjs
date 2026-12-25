@@ -24,8 +24,8 @@ async function run(orient) {
   // tap on empty canvas to deselect
   const box = await page.locator('.viewport canvas').boundingBox();
   await page.touchscreen.tap(box.x + 30, box.y + box.height - 120); await page.waitForTimeout(300);
-  await page.tap('text=Print it!'); await page.waitForSelector('text=Make print file');
-  await page.tap('text=Make print file'); await page.waitForSelector('text=Save for SD card', { timeout: 60000 });
+  await page.tap('text=Print it!'); await page.waitForSelector('button.go:has-text("print file")');
+  await page.tap('button.go:has-text("print file")'); await page.waitForSelector('text=Save for SD card', { timeout: 60000 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: `/tmp/ip-${orient}-print.png` });
   await page.tap('text=Send to printer, start later'); await page.waitForTimeout(2000);

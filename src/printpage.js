@@ -43,12 +43,15 @@ export async function openPrint(root, project, nav, sliceInWorker) {
   // One color at a time: the printer has one spool, so each color can be its own print.
   const colors = [...new Set(project.objects.filter(o => !o.hole).map(o => o.color))];
   const multi = colors.length > 1;
-  let pick = multi && project.printPick && colors.includes(project.printPick) ? project.printPick : null; // null = everything
   project.printedColors ||= {};
+  const oneSpool = ((await getKV('colorsAtOnce')) || 1) === 1;
+  // null = everything. With one spool, start on the first color that isn't printed yet.
+  let pick = !multi ? null : project.printPick !== undefined ? (colors.includes(project.printPick) ? project.printPick : null)
+    : oneSpool ? (colors.find(c => !project.printedColors[c]) || colors[0]) : null;
   let geo = null, solid = null, size = null;
   async function loadMesh() {
     mesh = null;
-    try { mesh = await designMesh(project, pick); } catch (e) { console.error(e); }
+    try { mesh = await designMesh(project, pick, { layFlat: !!pick }); } catch (e) { console.error(e); }
     if (solid) { stage.remove(solid); geo.dispose(); solid = null; }
     if (!mesh) return false;
     geo = meshToGeometry(THREE, { vertProperties: mesh.verts, triVerts: mesh.tris, numProp: 3 });
@@ -133,6 +136,7 @@ export async function openPrint(root, project, nav, sliceInWorker) {
     panel.replaceChildren(
       h('h3', {}, 'How should it print?'),
       colorPicker(),
+      mesh.moved ? h('div', { class: 'warn-box' }, '🧩 These pieces were set down flat on the bed so they print without falling. Put them back together when they\u2019re done.') : '',
       h('p', { class: 'muted' }, (pick ? `The ${colorName(pick).toLowerCase()} pieces are` : 'Your design is') + ` ${size.x.toFixed(0)} × ${size.y.toFixed(0)} × ${size.z.toFixed(0)} mm` + (pick ? `. Load ${colorName(pick).toLowerCase()} plastic for this print.` : '.')),
       h('h4', {}, 'Plastic'),
       h('div', { class: 'choices' }, Object.entries(MATERIALS).map(([k, m]) => h('button', { class: 'choice' + (settings.material === k ? ' on' : ''), onclick: () => { Object.assign(settings, { material: k }, MATERIALS[k]); renderSettings(); } }, h('b', {}, m.label), h('small', {}, `${m.nozzleTemp}°C nozzle`)))),

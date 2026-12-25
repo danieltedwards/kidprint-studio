@@ -2,7 +2,7 @@
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import { getViewer, makeStage, meshToGeometry } from './viewer.js';
 import { SHAPES, PARAM_INFO } from './shapes.js';
-import { shapeSolid, objectBounds, newObject, combine } from './scene.js';
+import { shapeSolid, objectBounds, newObject, combine, layPiecesFlat } from './scene.js';
 import { TEMPLATES, COLORS } from './templates.js';
 import { h, toast, ask, modal } from './ui.js';
 import { saveProject, saveMesh, getMesh } from './store.js';
@@ -461,14 +461,16 @@ export async function openDesigner(root, project, nav) {
 
 // Combine the whole design into one printable mesh.
 // Pass a color to get only the solid pieces of that color (holes still cut them), for one-color-at-a-time printing.
-export async function designMesh(project, color = null) {
+export async function designMesh(project, color = null, { layFlat = false } = {}) {
   const meshes = {};
   const objects = color ? project.objects.filter(o => o.hole || o.color === color) : project.objects;
   for (const o of objects) if (o.type === 'mesh' && !meshes[o.params.meshId]) meshes[o.params.meshId] = await getMesh(o.params.meshId);
-  const man = combine(objects, meshes);
+  let man = combine(objects, meshes);
   if (!man) return null;
+  let moved = false;
+  if (layFlat) ({ man, moved } = layPiecesFlat(man));
   const m = man.getMesh(); man.delete();
-  return { verts: m.vertProperties.slice(), tris: m.triVerts.slice() };
+  return { verts: m.vertProperties.slice(), tris: m.triVerts.slice(), moved };
 }
 
 // Render a picture of a design (used for the STEM project cards on the dashboard).

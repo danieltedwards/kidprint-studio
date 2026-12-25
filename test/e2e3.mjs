@@ -22,9 +22,9 @@ await page.screenshot({ path: '/tmp/e1.png' });
 console.log(await page.evaluate(async () => { const r = indexedDB.open('kidprint'); await new Promise(x => r.onsuccess = x); const t = r.result.transaction('projects').objectStore('projects').getAll(); await new Promise(x => t.onsuccess = x); return JSON.stringify(t.result.map(p => p.objects.map(o => [o.type, o.pos.map(Math.round), o.hole]))); }));
 await page.click('text=Print it!');
 
-await page.waitForSelector('text=Make print file', { timeout: 30000 });
+await page.waitForSelector('button.go:has-text("print file")', { timeout: 30000 });
 t = Date.now();
-await page.click('text=Make print file');
+await page.click('button.go:has-text("print file")');
 await page.waitForSelector('text=Save for SD card', { timeout: 300000 });
 console.log('slice (4x slow CPU) ms', Date.now() - t);
 await page.waitForTimeout(500);

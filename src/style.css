@@ -235,3 +235,13 @@ code { background: #eef2fa; padding: 1px 6px; border-radius: 6px; }
 .color-pick { margin-bottom: 6px; }
 .next-color { background: #f3ecff; border-radius: 14px; padding: 12px 14px; margin: 10px 0; }
 .next-color p { margin: 6px 0 10px; }
+/* Picture to 3D */
+.pic-view { overflow: hidden; }
+.pic-flat { max-width: 92%; max-height: 92%; width: auto; height: auto; image-rendering: pixelated; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,.12); min-width: 60%; object-fit: contain; }
+.slider-row { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; font-size: 15px; }
+.slider-row b { text-align: right; font-weight: 700; color: var(--ink, #223); }
+.slider-row input { grid-column: 1 / -1; width: 100%; }
+.pic-done { display: flex; flex-direction: column; gap: 8px; }
+.ai-file { display: flex; align-items: center; gap: 8px; background: #f1f6ff; border-radius: 10px; padding: 6px 10px; font-size: 14px; }
+.ai-file img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; }
+.pic-btn { background: #fff; color: #c2410c; }
