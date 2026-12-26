@@ -27,7 +27,7 @@ export function defaultSettings() {
     quality: 'normal', infill: 15, walls: 2, brim: false, skirt: true, material: 'matte',
     ...MATERIALS.matte,
     speedWall: 40, speedOuter: 30, speedInfill: 70, speedSkin: 45, speedFirst: 20,
-    levelEachPrint: true, filamentCostPerKg: 20,
+    levelEachPrint: true, filamentCostPerKg: 20, supports: true,
   };
 }
 
@@ -211,14 +211,41 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
     const a = unsupported.area(); unsupported.delete();
     if (a > 4) { floatingArea += a; overhangLayers++; }
   }
-  if (overhangLayers > 0) warnings.push({ level: floatingArea > 400 ? 'error' : 'warn', text: `Some parts hang over air on ${overhangLayers} layer${overhangLayers > 1 ? 's' : ''}. The printer can't print on nothing! Try turning it so a flat side is down, or add a block underneath to hold it up.` });
+  // 4b) supports: thin breakaway scaffolding under anything that would be printed on air.
+  // Worked out from the top down: each layer's support = (support above + overhangs two layers up)
+  // minus the model (with a small side gap), and never directly on top of the model (one-layer air gap),
+  // so it snaps off.
+  const support = new Array(n).fill(null), iface = new Array(n).fill(null);
+  let supportLayers = 0;
+  if (s.supports) {
+    const xyGap = 0.7, minArea = 1.5;
+    const over = new Array(n).fill(null);
+    for (let i = 1; i < n; i++) {
+      const g = sections[i - 1].offset(lh * 1.2, 'Round', 2); const o = sections[i].subtract(g); g.delete();
+      if (o.area() > 1) over[i] = o; else o.delete();
+    }
+    const clean = (c) => { const parts = c.decompose(); c.delete(); const big = parts.filter(q => q.area() >= minArea); parts.filter(q => q.area() < minArea).forEach(q => q.delete()); if (!big.length) return null; const u = CrossSection.union(big); big.forEach(q => q.delete()); const sm = u.simplify(0.05); u.delete(); return sm; };
+    for (let i = n - 3; i >= 0; i--) {
+      const parts = [support[i + 1], over[i + 2]].filter(Boolean);
+      if (!parts.length) continue;
+      let need = CrossSection.union(parts);
+      const g = sections[i].offset(xyGap, 'Round', 2); let t = need.subtract(g); g.delete(); need.delete();
+      if (i > 0) { const g2 = sections[i - 1].offset(xyGap, 'Round', 2); const t2 = t.subtract(g2); g2.delete(); t.delete(); t = t2; }
+      support[i] = clean(t);
+      if (support[i] && over[i + 2]) { const f = support[i].intersect(over[i + 2]); if (f.area() > 0.5) iface[i] = f; else f.delete(); }
+      if (support[i]) supportLayers++;
+    }
+    over.forEach(o => o && o.delete());
+  }
+  if (overhangLayers > 0 && supportLayers > 0) warnings.push({ level: 'warn', text: `Some parts hang over air, so the printer will build thin breakaway supports under them (like scaffolding). When the print is done, a grown-up can snap or peel them off with pliers.` });
+  else if (overhangLayers > 0) warnings.push({ level: floatingArea > 400 ? 'error' : 'warn', text: `Some parts hang over air on ${overhangLayers} layer${overhangLayers > 1 ? 's' : ''}. The printer can't print on nothing! Turn on Supports, turn it so a flat side is down, or add a block underneath to hold it up.` });
   if (sections[0].isEmpty() || sections[0].area() < 1) warnings.push({ level: 'error', text: 'Nothing touches the bed! Use "Drop to floor" so your design sits on the build plate.' });
   else if (sections[0].area() < 25 && size[2] > 15) warnings.push({ level: 'warn', text: 'Only a tiny part touches the bed, so it might fall over. Try turning on "Brim" to give it a wider foot.' });
 
   // 5) toolpaths -> G-code
   const out = [];
   out.push('; Made with KidPrint Studio for the ' + P.name);
-  out.push(`; ${MATERIALS[s.material]?.label || 'PLA'} ${s.nozzleTemp}/${s.bedTemp} C, layer height ${lh} mm, infill ${s.infill}%, walls ${s.walls}`);
+  out.push(`; ${MATERIALS[s.material]?.label || 'PLA'} ${s.nozzleTemp}/${s.bedTemp} C, layer height ${lh} mm, infill ${s.infill}%, walls ${s.walls}, supports ${supportLayers ? 'on (' + supportLayers + ' layers)' : 'none needed'}`);
   out.push(...startGcode(s, P));
   const layers = []; // preview: per layer Float32Array [x1,y1,x2,y2,type,...]
   let x = 0, y = 0, z = 2, e = 0, dist = 0, time = 0, retracted = true;
@@ -276,6 +303,16 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
         for (const p of o.toPolygons()) loop(p, sp(25), h, wd, prev, 4); o.delete();
       }
     }
+    if (support[i]) {
+      // support first (while the model is lower), straight lines that stack on the layer below; dense just under the part
+      const sp3 = support[i].toPolygons();
+      for (const p of sp3) if (Math.abs(polyArea(p)) < 25) loop(p, sp(40), h, wd, prev, 6); // small columns get an outline so they stand up
+      const ip = iface[i] ? iface[i].toPolygons() : [];
+      const rest = iface[i] ? support[i].subtract(iface[i]) : null;
+      lines(hatch(rest ? rest.toPolygons() : sp3, 2.0, 0), sp(50), h, wd, prev, 6);
+      if (rest) rest.delete();
+      if (ip.length) lines(hatch(ip, 0.9, 90), sp(40), h, wd, prev, 6);
+    }
     for (const { p, outer } of walls[i]) loop(p, sp(outer ? s.speedOuter : s.speedWall), h, wd, prev, outer ? 1 : 2);
     const solidPolys = solid[i].toPolygons();
     if (solidPolys.length) lines(hatch(solidPolys, wd, i % 2 ? 45 : -45), sp(s.speedSkin), h, wd, prev, 3);
@@ -289,6 +326,7 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
   out.push(...endGcode());
 
   for (const a of [sections, inner, solid, sparse]) a.forEach(c => c.delete());
+  support.forEach(c => c && c.delete()); iface.forEach(c => c && c.delete());
   tmp.forEach(t => t.delete());
 
   const grams = e * fil / 1000 * 1.24; // PLA ≈ 1.24 g/cm³

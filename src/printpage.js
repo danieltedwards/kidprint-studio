@@ -13,7 +13,7 @@ import { getMesh } from './store.js';
 
 const COLOR_NAMES = ['Blue', 'Red', 'Yellow', 'Green', 'Purple', 'Orange', 'Teal', 'Pink', 'White', 'Gray'];
 const colorName = (c) => COLOR_NAMES[COLORS.indexOf(c)] || 'Other color';
-const TYPE_COLORS = { 1: 0xff5a5f, 2: 0xffb703, 3: 0x4f8cff, 4: 0x9aa4b5, 5: 0x3ccf7a };
+const TYPE_COLORS = { 1: 0xff5a5f, 2: 0xffb703, 3: 0x4f8cff, 4: 0x9aa4b5, 5: 0x3ccf7a, 6: 0xc084fc };
 const STRENGTH = [
   { v: 10, label: 'Light', note: 'Uses the least plastic. Good for toys and decorations.' },
   { v: 20, label: 'Normal', note: 'Strong enough for most things.' },
@@ -39,7 +39,7 @@ export async function openPrint(root, project, nav, sliceInWorker) {
       h('div', { class: 'proj-name static' }, '🖨️ Print: ' + project.name), h('div', { class: 'grow' }),
       h('div', { class: 'steps' }, h('span', { class: 'st on' }, '1 Design'), h('span', { class: 'st on' }, '2 Slice'), h('span', { class: 'st' }, '3 Print'))),
     h('div', { class: 'work print' }, h('div', { class: 'view-wrap' }, view, h('div', { class: 'layer-box' }, layerLbl, layerSlider),
-      h('div', { class: 'legend' }, [['Outer wall', 1], ['Inner wall', 2], ['Top & bottom', 3], ['Infill', 5], ['Skirt/brim', 4]].map(([l, t]) => h('span', {}, h('i', { style: { background: '#' + TYPE_COLORS[t].toString(16).padStart(6, '0') } }), l)))), panel)));
+      h('div', { class: 'legend' }, [['Outer wall', 1], ['Inner wall', 2], ['Top & bottom', 3], ['Infill', 5], ['Support', 6], ['Skirt/brim', 4]].map(([l, t]) => h('span', {}, h('i', { style: { background: '#' + TYPE_COLORS[t].toString(16).padStart(6, '0') } }), l)))), panel)));
   V.mount(view, stage);
 
   // One color at a time: the printer has one spool, so each color can be its own print.
@@ -119,7 +119,7 @@ export async function openPrint(root, project, nav, sliceInWorker) {
   layerSlider.addEventListener('input', () => showLayers(+layerSlider.value));
 
   async function runSlice() {
-    project.print = { quality: settings.quality, infill: settings.infill, brim: settings.brim };
+    project.print = { quality: settings.quality, infill: settings.infill, brim: settings.brim, supports: settings.supports !== false };
     await setKV('printSettings', settings); await saveProject(project);
     const bar = h('div', { class: 'progress' }, h('div', { class: 'fill' }));
     panel.replaceChildren(h('h3', {}, '🔪 Slicing into layers…'), bar, h('p', { class: 'muted' }, 'The slicer cuts your design into hundreds of thin layers, then plans the path the nozzle will draw on each one.'));
@@ -147,6 +147,7 @@ export async function openPrint(root, project, nav, sliceInWorker) {
       h('h4', {}, 'Strength (infill)'),
       h('div', { class: 'choices' }, STRENGTH.map(s => h('button', { class: 'choice' + (strength === s ? ' on' : ''), onclick: () => { settings.infill = s.v; renderSettings(); } }, h('b', {}, s.label), h('small', {}, s.v + '%')))),
       h('p', { class: 'muted' }, strength.note + ' The inside of a print is mostly air, filled with a criss-cross pattern called infill.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.supports !== false, onchange: (e) => (settings.supports = e.target.checked) }), ' Supports: build breakaway scaffolding under parts that hang over air (snap it off after)'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.brim, onchange: (e) => (settings.brim = e.target.checked) }), ' Brim: add a wide flat edge so tall or tiny things stick to the bed'),
       h('button', { class: 'btn big go full', onclick: runSlice }, pick ? `✨ Make ${colorName(pick).toLowerCase()} print file` : '✨ Make print file'),
       h('details', { class: 'adv' }, h('summary', {}, 'For grown-ups'),
