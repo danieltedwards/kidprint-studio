@@ -8,6 +8,8 @@ import { getKV, setKV, saveProject } from './store.js';
 import { toSTL } from './stl.js';
 import { COLORS } from './templates.js';
 import * as OP from './octoprint.js';
+import { needsHandoff, sendViaPi } from './handoff.js';
+import { getMesh } from './store.js';
 
 const COLOR_NAMES = ['Blue', 'Red', 'Yellow', 'Green', 'Purple', 'Orange', 'Teal', 'Pink', 'White', 'Gray'];
 const colorName = (c) => COLOR_NAMES[COLORS.indexOf(c)] || 'Other color';
@@ -156,8 +158,9 @@ export async function openPrint(root, project, nav, sliceInWorker) {
     const st = result.stats;
     const errs = result.warnings.filter(w => w.level === 'error');
     // A secure (https) page can't talk to the Pi's plain http address, so only the Pi copy sends wirelessly.
-    const blocked = location.protocol === 'https:' && /^http:/.test(OP.base(op));
-    const canSend = op.url && op.apiKey && !blocked;
+    // (the website copy hands the file to the Pi copy in a new tab instead)
+    const handoff = needsHandoff(op);
+    const canSend = handoff || (op.url && op.apiKey);
     const fname = safeName(project.name + (pick ? ' ' + colorName(pick) : '')) + '.gcode';
     const gcode = pick ? `; KidPrint: ${colorName(pick)} pieces only\nM117 Load ${colorName(pick)} plastic\n` + result.gcode : result.gcode;
     const next = pick && nextColor();
@@ -183,18 +186,29 @@ export async function openPrint(root, project, nav, sliceInWorker) {
       h('button', { class: 'btn big full', onclick: () => { download(fname, gcode, 'text/plain'); toast('Saved! Copy ' + fname + ' to the SD card.'); markPrinted(); } }, '💾 Save for SD card'),
       h('p', { class: 'muted small' }, 'It goes to Files → Downloads. Copy it to the printer\u2019s microSD card (on iPad: a Lightning to SD card reader), put the card in the printer, and pick it with the knob.'),
       h('button', { class: 'btn big go full', disabled: !canSend, title: canSend ? '' : 'Set up the Raspberry Pi first (Grown-up settings)', onclick: () => send(fname, true) }, '📡 Send to printer & start'),
-      canSend ? h('button', { class: 'btn ghost full', onclick: () => send(fname, false) }, 'Send to printer, start later') : h('p', { class: 'muted small' }, blocked ? 'To print over Wi-Fi, open KidPrint from the Pi: http://octopi.local/plugin/kidprint/' : 'Wireless printing turns on after the Raspberry Pi is set up. See Grown-up settings.'),
+      canSend ? h('button', { class: 'btn ghost full', onclick: () => send(fname, false) }, 'Send to printer, start later') : h('p', { class: 'muted small' }, 'Wireless printing turns on after the Raspberry Pi is set up. See Grown-up settings.'),
+      handoff ? h('p', { class: 'muted small' }, 'Sending opens KidPrint on the Raspberry Pi in a new tab. It sends the print, saves your project there too, and shows the printer.') : '',
       h('button', { class: 'btn ghost full', onclick: renderSettings }, '⚙ Change settings'));
   }
   const stat = (ico, val, lbl) => h('div', { class: 'stat' }, h('div', { class: 'ico' }, ico), h('b', {}, String(val)), h('small', {}, lbl));
 
   async function send(fname, start) {
     try {
-      toast('Sending to the printer…');
-      await OP.upload(op, fname, pick ? `M117 Load ${colorName(pick)} plastic\n` + result.gcode : result.gcode, start);
+      const gcode = pick ? `M117 Load ${colorName(pick)} plastic\n` + result.gcode : result.gcode;
+      if (needsHandoff(op)) {
+        const meshes = {};
+        const sending = sendViaPi(op, { fname, gcode, start, apiKey: op.apiKey || '', project: structuredClone(project), meshes });
+        toast('Opening KidPrint on the Pi…');
+        // imported/picture parts travel with the project (filled in while the Pi tab loads)
+        for (const o of project.objects) if (o.type === 'mesh' && !meshes[o.params.meshId]) { const m = await getMesh(o.params.meshId); if (m) meshes[o.params.meshId] = m; }
+        await sending;
+      } else {
+        toast('Sending to the printer…');
+        await OP.upload(op, fname, gcode, start);
+      }
       if (pick) { project.printedColors[pick] = Date.now(); await saveProject(project); }
       toast(start ? 'Printing! 🎉 Watch it on the Printer page.' : 'Sent! Start it from the Printer page.', 'good');
-      if (start && !(pick && nextColor())) nav('#/printer'); else renderResult();
+      if (start && !(pick && nextColor()) && !needsHandoff(op)) nav('#/printer'); else renderResult();
     } catch (e) {
       console.error(e);
       toast('Could not reach the printer: ' + e.message + '. Is the Pi turned on?', 'bad');

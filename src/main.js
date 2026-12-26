@@ -9,6 +9,7 @@ import { openDesigner, renderThumb } from './designer.js';
 import { openPrint } from './printpage.js';
 import { openAI } from './aipage.js';
 import { openPicture } from './picturepage.js';
+import { receivePage, needsHandoff, piAppUrl } from './handoff.js';
 import { initPicture } from './picture.js';
 import { openLibrary, importToNewProject } from './librarypage.js';
 import { MODEL as AI_MODEL, geminiModels } from './ai.js';
@@ -57,6 +58,7 @@ async function route() {
     if ((page === 'design' || page === 'print' || page === 'ai' || page === 'picture') && !hasWebGL) { noWebGL(); return; }
     if (page === 'ai') { cleanup = await openAI(app, nav, id); return; }
     if (page === 'picture') { cleanup = await openPicture(app, nav); return; }
+    if (page === 'receive') { cleanup = receivePage(app, nav); return; }
     if (page === 'design') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openDesigner(app, p, nav); }
     else if (page === 'print') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openPrint(app, p, nav, sliceInWorker); }
     else if (page === 'library') cleanup = await openLibrary(app, nav, topbar);
@@ -164,11 +166,13 @@ async function settingsPage() {
       h('button', { class: 'btn', onclick: async () => { await S.setKV('printSettings', s); toast('Saved printer settings', 'good'); } }, 'Save printer settings')),
     h('section', { class: 'panel' }, h('h2', {}, 'Wireless printing (Raspberry Pi + OctoPrint)'),
       h('p', { class: 'muted' }, 'Not set up yet? Follow the ', h('a', { href: '#/learn/pi' }, 'Raspberry Pi project guide'), ' together. Until then, use "Save for SD card".'),
+      location.protocol === 'https:' ? h('p', { class: 'muted' }, 'On this website copy, 📡 Send to printer opens KidPrint on the Pi in a new tab and passes the print to it (websites can\u2019t talk to the Pi directly). The Pi needs the KidPrint plugin installed. If you fill in the API key here, the Pi copy gets it automatically.') : '',
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'OctoPrint address'), url),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'API key'), key),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: async () => { await S.setKV('octoprint', { url: url.value.trim(), apiKey: key.value.trim() }); toast('Saved', 'good'); if (S.onPi) S.listProjects(); } }, 'Save'),
         h('button', { class: 'btn ghost', onclick: async () => {
+          if (needsHandoff({ url: url.value })) { window.open(piAppUrl({ url: url.value }), 'kidprint-pi'); status.textContent = 'Opened KidPrint on the Pi in a new tab. If it loads, sending will work.'; return; }
           status.textContent = 'Checking…';
           try { const v = await OP.version({ url: url.value, apiKey: key.value }); status.textContent = '✅ Connected to OctoPrint ' + (v.server || ''); }
           catch (e) { status.textContent = '❌ Could not connect (' + e.message + '). Check the address and the API key. If this app is not opened from the Pi, "Allow Cross Origin (CORS)" must be on in OctoPrint\u2019s API settings.'; }
@@ -245,6 +249,12 @@ async function printerPage() {
   if (S.onPi && !op.url) op.url = location.origin;
   const box = h('div', {});
   app.replaceChildren(topbar('printer'), h('main', { class: 'page' }, h('h1', {}, '🖨️ Printer'), box));
+  if (needsHandoff(op)) {
+    box.append(h('div', { class: 'panel' }, h('h2', {}, '📺 Watch the printer'),
+      h('p', {}, 'The camera and printer status live on the Raspberry Pi. This opens KidPrint on the Pi in a new tab.'),
+      h('button', { class: 'btn big go', onclick: () => window.open(piAppUrl(op, 'printer'), 'kidprint-pi') }, '🖨️ Open the printer page')));
+    return null;
+  }
   if (!op.url || !op.apiKey) {
     box.append(h('div', { class: 'panel' }, h('h2', {}, 'Printing with the SD card'),
       h('ol', { class: 'big-list' }, h('li', {}, 'Open your project and press 🖨️ Print it!'), h('li', {}, 'Press ✨ Make print file, then 💾 Save for SD card.'), h('li', {}, 'Open Files → Downloads and copy the .gcode file onto the microSD card. On this iPad, plug in a Lightning to SD card reader with the microSD in an SD adapter.'), h('li', {}, 'Put the card in the printer, turn the knob to pick your file, and press it to start.')),
