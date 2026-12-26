@@ -263,6 +263,15 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
     }
     over.forEach(o => o && o.delete());
   }
+  // Print-in-place joints: gaps thinner than about 0.26 mm melt shut with a 0.4 mm nozzle (often after shrinking a model).
+  { let fused = 0, checked = 0;
+    for (let i = 2; i < n; i += 3) {
+      const parts = sections[i].decompose(); const cnt = parts.filter(q => q.area() > 0.5).length; parts.forEach(q => q.delete());
+      if (cnt < 2) continue; checked++;
+      const g = sections[i].offset(0.13, 'Round', 2); const p2 = g.decompose(); const cnt2 = p2.filter(q => q.area() > 0.5).length; p2.forEach(q => q.delete()); g.delete();
+      if (cnt2 < cnt) fused++;
+    }
+    if (fused >= 2 && fused >= checked * 0.15) warnings.push({ level: 'warn', text: 'Some gaps between parts are thinner than about a quarter of a millimeter, so they will probably melt together. If parts are meant to move or twist (print-in-place), print it bigger, closer to the size it was designed at.' }); }
   // Every island must have the model or support under it (support stops one layer short, so look two down).
   let unheld = 0;
   for (let i = 1; i < n; i++) {
