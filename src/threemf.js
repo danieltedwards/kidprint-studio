@@ -53,11 +53,15 @@ export async function parse3MF(buf) {
   const load = async (path) => {
     path = path.replace(/^\//, '');
     if (docs.has(path.toLowerCase())) return docs.get(path.toLowerCase());
-    const xml = await zip.text(path); if (xml == null) return null;
+    let xml = await zip.text(path); if (xml == null) return null;
+    // Big meshes (hundreds of thousands of triangles) are far too slow for the XML parser, so the
+    // <mesh> blocks are cut out and read with a fast scanner; the parser only sees the small rest.
+    const meshes = [];
+    xml = xml.replace(/<((?:\w+:)?mesh)\b[^>]*>([\s\S]*?)<\/\1>/g, (all, tag, body) => { meshes.push(body); return `<mesh ref="${meshes.length - 1}"/>`; });
     const doc = new DOMParser().parseFromString(xml, 'application/xml');
     if (doc.getElementsByTagName('parsererror').length) throw new Error('bad model file');
     const model = doc.documentElement;
-    const entry = { doc, unit: UNITS[model.getAttribute('unit') || 'millimeter'] || 1, objects: new Map(), colors: new Map() };
+    const entry = { doc, meshes, unit: UNITS[model.getAttribute('unit') || 'millimeter'] || 1, objects: new Map(), colors: new Map() };
     for (const o of deep(model, 'object')) entry.objects.set(o.getAttribute('id'), o);
     // colors from basematerials / colorgroup, keyed "id:index"
     for (const g of deep(model, 'basematerials')) childrenNamed(g, 'base').forEach((b, i) => entry.colors.set(g.getAttribute('id') + ':' + i, b.getAttribute('displaycolor')));
@@ -93,15 +97,18 @@ export async function parse3MF(buf) {
     if (pid && entry.colors.has(pid + ':' + pindex)) color = entry.colors.get(pid + ':' + pindex);
     const mesh = childrenNamed(o, 'mesh')[0];
     if (mesh) {
-      const vs = deep(mesh, 'vertex'), ts = deep(mesh, 'triangle');
-      if (!vs.length || !ts.length) return;
-      const s = entry.unit, verts = new Float32Array(vs.length * 3);
-      vs.forEach((v, i) => {
-        const x = +v.getAttribute('x') * s, y = +v.getAttribute('y') * s, z = +v.getAttribute('z') * s;
-        verts[i * 3] = x * T[0] + y * T[3] + z * T[6] + T[9]; verts[i * 3 + 1] = x * T[1] + y * T[4] + z * T[7] + T[10]; verts[i * 3 + 2] = x * T[2] + y * T[5] + z * T[8] + T[11];
-      });
-      const tris = new Uint32Array(ts.length * 3);
-      ts.forEach((t, i) => { tris[i * 3] = +t.getAttribute('v1'); tris[i * 3 + 1] = +t.getAttribute('v2'); tris[i * 3 + 2] = +t.getAttribute('v3'); });
+      const body = entry.meshes[+mesh.getAttribute('ref')] || '';
+      const vraw = [], traw = [];
+      const attr = (tagText, name) => { const m = new RegExp('\\b' + name + '="([^"]*)"').exec(tagText); return m ? +m[1] : NaN; };
+      for (const m of body.matchAll(/<(?:\w+:)?vertex\b([^>]*)>/g)) vraw.push(attr(m[1], 'x'), attr(m[1], 'y'), attr(m[1], 'z'));
+      for (const m of body.matchAll(/<(?:\w+:)?triangle\b([^>]*)>/g)) traw.push(attr(m[1], 'v1'), attr(m[1], 'v2'), attr(m[1], 'v3'));
+      if (!vraw.length || !traw.length) return;
+      const s = entry.unit, verts = new Float32Array(vraw.length);
+      for (let i = 0; i < vraw.length; i += 3) {
+        const x = vraw[i] * s, y = vraw[i + 1] * s, z = vraw[i + 2] * s;
+        verts[i] = x * T[0] + y * T[3] + z * T[6] + T[9]; verts[i + 1] = x * T[1] + y * T[4] + z * T[7] + T[10]; verts[i + 2] = x * T[2] + y * T[5] + z * T[8] + T[11];
+      }
+      const tris = Uint32Array.from(traw);
       const det = T[0] * (T[4] * T[8] - T[5] * T[7]) - T[1] * (T[3] * T[8] - T[5] * T[6]) + T[2] * (T[3] * T[7] - T[4] * T[6]);
       if (det < 0) for (let i = 0; i < tris.length; i += 3) { const a = tris[i + 1]; tris[i + 1] = tris[i + 2]; tris[i + 2] = a; } // mirrored: keep normals outward
       parts.push({ name, verts, tris, color });

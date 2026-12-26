@@ -223,13 +223,23 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
     for (let i = 1; i < n; i++) {
       if (zs[i] < 1.2) continue; // rounded bottom edges right at the bed print fine without help
       const g = sections[i - 1].offset(lh * 1.2, 'Round', 2); const o0 = sections[i].subtract(g); g.delete();
-      const o1 = o0.offset(-0.15, 'Round', 2); o0.delete(); let o = o1.offset(0.15, 'Round', 2); o1.delete(); // drop hairline slivers
+      const o1 = o0.offset(-0.15, 'Round', 2); o0.delete(); const o2 = o1.offset(0.15, 'Round', 2); o1.delete(); // drop hairline slivers
+      // Overhangs that stay within a few mm of the layer below can be bridged (small holes, narrow gaps): no support.
+      // Only pieces reaching further out than that get support.
+      const reach = sections[i - 1].offset(3, 'Round', 2); const far = o2.subtract(reach); reach.delete();
+      const kept = [];
+      for (const q of o2.decompose()) { const t = q.intersect(far); if (t.area() > 0.05) kept.push(q); else q.delete(); t.delete(); }
+      far.delete(); o2.delete();
+      let o = kept.length ? CrossSection.union(kept) : new CrossSection([]); kept.forEach(q => q.delete());
       // A brand-new island (nothing at all under it, e.g. the round tip of a hat) needs support however small it starts.
+      const nearBelow = sections[i - 1].offset(1.5, 'Round', 2);
       for (const isl of sections[i].decompose()) {
-        const t = isl.intersect(sections[i - 1]); const touching = t.area() > 0.01; t.delete();
-        if (!touching) { const wide = isl.offset(1.0, 'Round', 2); const u = o.add(wide); o.delete(); wide.delete(); o = u; }
+        // right beside something below, it can grow out sideways like any overhang; otherwise it truly floats
+        const t = isl.intersect(nearBelow); const touching = t.area() > 0.01; t.delete();
+        if (!touching && isl.area() > 0.3) { const wide = isl.offset(1.0, 'Round', 2); const u = o.add(wide); o.delete(); wide.delete(); o = u; }
         isl.delete();
       }
+      nearBelow.delete();
       if (o.area() > 0.05) over[i] = o; else o.delete();
     }
     // Tiny bits of support are made wider (so the column can stand up) instead of being dropped.
@@ -269,7 +279,7 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
     pieces.forEach(q => q.delete());
     if (loose) warnings.push({ level: 'warn', text: `${loose === 1 ? 'One piece doesn\u2019t' : loose + ' pieces don\u2019t'} touch the rest of the design. ${loose === 1 ? 'It' : 'They'} will print on supports, but come loose when the supports are snapped off. In the designer, slide ${loose === 1 ? 'it' : 'them'} so ${loose === 1 ? 'it overlaps' : 'they overlap'} the body, or glue ${loose === 1 ? 'it' : 'them'} on after.` }); }
   if (supportLayers > 0) warnings.push({ level: 'warn', text: `Some parts hang over air, so the printer will build thin breakaway supports under them (like scaffolding). When the print is done, a grown-up can snap or peel them off with pliers.` });
-  else if (overhangLayers > 0) warnings.push({ level: floatingArea > 400 ? 'error' : 'warn', text: `Some parts hang over air on ${overhangLayers} layer${overhangLayers > 1 ? 's' : ''}. The printer can't print on nothing! Turn on Supports, turn it so a flat side is down, or add a block underneath to hold it up.` });
+  else if (overhangLayers > 0 && !s.supports) warnings.push({ level: floatingArea > 400 ? 'error' : 'warn', text: `Some parts hang over air on ${overhangLayers} layer${overhangLayers > 1 ? 's' : ''}. The printer can't print on nothing! Turn on Supports, turn it so a flat side is down, or add a block underneath to hold it up.` });
   if (sections[0].isEmpty() || sections[0].area() < 1) warnings.push({ level: 'error', text: 'Nothing touches the bed! Use "Drop to floor" so your design sits on the build plate.' });
   else if (sections[0].area() < 25 && size[2] > 15) warnings.push({ level: 'warn', text: 'Only a tiny part touches the bed, so it might fall over. Try turning on "Brim" to give it a wider foot.' });
 
