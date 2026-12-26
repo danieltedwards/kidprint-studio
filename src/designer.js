@@ -7,6 +7,7 @@ import { TEMPLATES, COLORS } from './templates.js';
 import { h, toast, ask, modal } from './ui.js';
 import { saveProject, saveMesh, getMesh } from './store.js';
 import { readModelFile, partsToObjects } from './librarypage.js';
+import { openGcodeFile, GCODE_RE } from './gcodepage.js';
 
 const PALETTE = ['box', 'cylinder', 'cone', 'sphere', 'dome', 'torus', 'tube', 'wedge', 'pyramid', 'star', 'heart', 'text', 'gear'];
 
@@ -190,6 +191,7 @@ export async function openDesigner(root, project, nav) {
   }
   async function importSTL(e) {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (GCODE_RE.test(f.name)) { toast('G-code is a print file that is already sliced, so it opens on its own page.'); openGcodeFile(f, nav); return; }
     if (!/\.(stl|3mf)$/i.test(f.name)) { toast('Pick a file that ends in .stl or .3mf', 'bad'); return; }
     try {
       const parts = await readModelFile(f); if (!parts) return;

@@ -5,6 +5,7 @@ import { parseSTL } from './stl.js';
 import { parse3MF, nearestColor } from './threemf.js';
 import { COLORS } from './templates.js';
 import { h, toast, ask, modal } from './ui.js';
+import { openGcodeFile, GCODE_RE } from './gcodepage.js';
 import * as S from './store.js';
 
 const SITES = [
@@ -28,7 +29,7 @@ export async function openLibrary(root, nav, topbar) {
       h('p', { class: 'muted' }, 'These are big websites where lots of people share designs, so look together with a grown-up. Find a model you like, press Download, and pick the .stl file.')),
     h('div', { class: 'panel' }, h('h2', {}, 'Got the file?'),
       h('p', { class: 'muted' }, 'Bring it into KidPrint. On the iPad, downloads are in Files → Downloads.'),
-      h('button', { class: 'btn big go', onclick: () => importToNewProject(nav) }, '📥 Import STL / 3MF'))));
+      h('button', { class: 'btn big go', onclick: () => importToNewProject(nav) }, '📥 Import STL / 3MF / G-code'))));
   setTimeout(() => search.focus(), 50);
   return null;
 }
@@ -104,7 +105,8 @@ export function importToNewProject(nav) {
   const input = h('input', { type: 'file', style: { display: 'none' } }); // no accept filter: iPadOS greys out .stl files with one
   input.addEventListener('change', async () => {
     const f = input.files[0]; input.remove(); if (!f) return;
-    if (!MODEL_RE.test(f.name)) { toast('Pick a file that ends in .stl or .3mf', 'bad'); return; }
+    if (GCODE_RE.test(f.name)) { openGcodeFile(f, nav).catch(e => { console.error(e); toast('Sorry, that file could not be opened.', 'bad'); }); return; }
+    if (!MODEL_RE.test(f.name)) { toast('Pick a file that ends in .stl, .3mf or .gcode', 'bad'); return; }
     let parts;
     try { parts = await readModelFile(f); }
     catch (e) { console.error(e); toast('Sorry, that file could not be opened.', 'bad'); return; }

@@ -1,0 +1,22 @@
+// Pi copy against a real OctoPrint (virtual printer) while a grown-up is logged in to OctoPrint in the same browser.
+import { chromium } from '/opt/node-tools/node_modules/playwright/index.mjs';
+const O = process.env.OP || 'http://127.0.0.1:5055', KEY = process.env.KEY;
+const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(e.message));
+await page.goto(O + '/'); const csrf = (await ctx.cookies()).find(c => c.name.startsWith('csrf_token'))?.value;
+const lr = await page.request.post(O + '/api/login', { headers: { 'X-CSRF-Token': csrf }, data: { user: 'dan', pass: 'pw123', remember: true } });
+console.log('logged in to OctoPrint:', lr.status(), (await ctx.cookies()).map(c => c.name).join(','));
+await page.goto(O + '/plugin/kidprint/#/settings'); await page.waitForSelector('text=Wireless printing', { timeout: 30000 });
+await page.fill('input[placeholder="OctoPrint application key"]', KEY); await page.click('section:has-text("Wireless printing") >> button:text-is("Save")');
+await page.click('text=Test connection'); await page.waitForTimeout(1500); console.log('test:', await page.locator('section:has-text("Wireless printing") .muted').last().textContent());
+await page.goto(O + '/plugin/kidprint/#/'); await page.waitForSelector('.hero');
+const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click('.hero >> text=Import STL')]); await ch.setFiles(process.env.GC || '/mnt/project-files/kidprint-studio/prints/Longtail_Dog.gcode');
+await page.waitForSelector('.stats', { timeout: 60000 });
+console.log('stray object text:', await page.locator('text=[object').count());
+await page.click('text=📡 Send to printer & start');
+await page.waitForURL(/#\/printer/, { timeout: 20000 }).catch(() => {});
+await page.waitForTimeout(4000);
+console.log('toast:', await page.locator('#toast').textContent(), '| url', page.url());
+console.log('printer page:', (await page.locator('main').textContent()).slice(0, 120));
+console.log('errors', errs); await browser.close();

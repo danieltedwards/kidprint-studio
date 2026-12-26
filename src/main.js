@@ -1,3 +1,4 @@
+import { openGcode } from './gcodepage.js';
 import './style.css';
 import Module from 'manifold-3d/manifold.js';
 import wasmBinary from 'manifold-3d/manifold.wasm';
@@ -59,6 +60,7 @@ async function route() {
     if (page === 'ai') { cleanup = await openAI(app, nav, id); return; }
     if (page === 'picture') { cleanup = await openPicture(app, nav); return; }
     if (page === 'receive') { cleanup = receivePage(app, nav); return; }
+    if (page === 'gcode') { if (!hasWebGL) { noWebGL(); return; } cleanup = await openGcode(app, nav); return; }
     if (page === 'design') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openDesigner(app, p, nav); }
     else if (page === 'print') { const p = await S.getProject(id); if (!p) return nav('#/'); cleanup = await openPrint(app, p, nav, sliceInWorker); }
     else if (page === 'library') cleanup = await openLibrary(app, nav, topbar);
@@ -98,7 +100,7 @@ async function dashboard() {
         h('button', { class: 'btn big hero-btn', onclick: async () => { const n = await ask('New project', 'What are you making?', 'My Invention'); if (n) createProject(n, null); } }, '🎨 Start a new 3D design'),
         h('button', { class: 'btn big ai-btn', onclick: () => nav('#/ai') }, '🪄 Describe it'),
         h('button', { class: 'btn big pic-btn', onclick: () => nav('#/picture') }, '📷 Picture to 3D'),
-        h('button', { class: 'btn big lib-btn', onclick: () => importToNewProject(nav) }, '📥 Import STL / 3MF'),
+        h('button', { class: 'btn big lib-btn', onclick: () => importToNewProject(nav) }, '📥 Import STL / 3MF / G-code'),
         h('button', { class: 'btn big lib-btn2', onclick: () => nav('#/library') }, '🔎 Find designs'),
         h('button', { class: 'link', onclick: async () => { const n = await ask('What is your name?', 'Your name', maker); if (n != null) { await S.setKV('makerName', n.trim()); route(); } } }, maker ? 'Change name' : 'Tell me your name'))),
     (S.onPi && !(await S.piSyncReady())) ? h('div', { class: 'warn-box warn' }, '👋 Grown-ups: open ', h('a', { href: '#/settings' }, '⚙ Grown-ups'), ' and paste the OctoPrint API key, so projects are saved on the Pi and prints can be sent.') : '',

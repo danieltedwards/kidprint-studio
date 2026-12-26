@@ -299,12 +299,14 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
   out.push(...startGcode(s, P));
   const layers = []; // preview: per layer Float32Array [x1,y1,x2,y2,type,...]
   let x = 0, y = 0, z = 2, e = 0, dist = 0, time = 0, retracted = true;
-  const feed = { cur: 0 };
+  const feed = { cur: 0 }; let curType = 0;
+  const TYPE_NAMES = { 1: 'WALL-OUTER', 2: 'WALL-INNER', 3: 'SKIN', 4: 'SKIRT', 5: 'FILL', 6: 'SUPPORT' };
   const move = (nx, ny, speed, ext, h, wd, prev, type) => {
     const d = Math.hypot(nx - x, ny - y);
     if (d < 0.01) return;
     if (ext) {
       if (retracted) { out.push(`G1 E${P.retract} F${P.retractSpeed * 60}`); retracted = false; time += P.retract / P.retractSpeed; }
+      if (type !== curType) { out.push(';TYPE:' + TYPE_NAMES[type]); curType = type; } // lets previews (KidPrint, OctoPrint) color the lines
       const de = d * wd * h / fil * (ext === true ? 1 : ext);
       e += de;
       out.push(`G1 X${nx.toFixed(3)} Y${ny.toFixed(3)} E${de.toFixed(5)}` + (feed.cur !== speed ? ` F${speed * 60}` : ''));

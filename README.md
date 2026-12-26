@@ -51,3 +51,11 @@ Font: Lilita One (SIL Open Font License, `vendor/OFL.txt`).
   - Parts thinner than 1.2 mm are removed so everything prints with a 0.4 mm nozzle. PDFs are read with pdf.js.
 - **Describe it** can also take a picture or PDF (📷 Picture button); it is sent with the request to Gemini or Claude.
 - **Grown-ups → Colors it can print at once** (default 1). With 1, the AI helper is told to make each color a chunky flat-bottomed piece, and the Print page lays each color's pieces flat on the bed (and side by side if they would bump).
+
+## Opening print files (G-code)
+
+📥 Import on the home screen also opens ready-made `.gcode` files. KidPrint shows the layers, time and
+plastic, and checks the file is safe for the SV06 (made for this printer, fits the 220 × 220 × 250 mm bed,
+sensible PLA temperatures, heats and homes before printing, one nozzle). Problems block printing until a
+grown-up ticks "OK to print anyway". G-code is already sliced, so it can't be changed or resized.
+KidPrint's own files now mark each line type (`;TYPE:`) so previews show walls, infill and supports.
