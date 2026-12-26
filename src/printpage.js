@@ -212,7 +212,7 @@ export async function openPrint(root, project, nav, sliceInWorker) {
       if (start && !(pick && nextColor()) && !needsHandoff(op)) nav('#/printer'); else renderResult();
     } catch (e) {
       console.error(e);
-      toast('Could not reach the printer: ' + e.message + '. Is the Pi turned on?', 'bad');
+      toast(e instanceof TypeError ? 'Could not reach the printer. Is the Pi turned on and on the same Wi-Fi?' : 'Could not send it: ' + e.message.replace(/\.$/, '') + '.', 'bad');
     }
   }
 

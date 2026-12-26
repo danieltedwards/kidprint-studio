@@ -11,6 +11,7 @@ await ctx.route('http://octopi.local/**', async r => {
   if (u.pathname.startsWith('/plugin/kidprint/data/')) { log.push(m + ' ' + u.pathname.split('/').slice(4, 5).join('') + ' key=' + r.request().headers()['x-api-key']); return r.fulfill({ status: 200, contentType: 'application/json', body: m === 'GET' ? '[]' : '{}' }); }
   if (u.pathname.startsWith('/plugin/kidprint')) return serve(r, u.pathname.replace(/^\/plugin\/kidprint\/?/, ''));
   if (u.pathname === '/api/files/local') { const b = r.request().postData() || ''; log.push('UPLOAD key=' + r.request().headers()['x-api-key'] + ' print=' + /name="print"\r\n\r\ntrue/.test(b) + ' file=' + (b.match(/filename="([^"]+)"/) || [])[1] + ' bytes=' + b.length); return r.fulfill({ status: 201, contentType: 'application/json', body: '{"done":true}' }); }
+  if (u.pathname === '/api/connection') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"current":{"state":"Operational"}}' });
   if (u.pathname === '/api/job') return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'Printing', progress: { completion: 1 }, job: { file: { name: 'x' } } }) });
   if (u.pathname === '/api/printer') return r.fulfill({ status: 200, contentType: 'application/json', body: '{"temperature":{"tool0":{"actual":200,"target":215}}}' });
   r.fulfill({ status: 404 });

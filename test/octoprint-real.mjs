@@ -11,7 +11,7 @@ await page.goto(O + '/plugin/kidprint/#/settings'); await page.waitForSelector('
 await page.fill('input[placeholder="OctoPrint application key"]', KEY); await page.click('section:has-text("Wireless printing") >> button:text-is("Save")');
 await page.click('text=Test connection'); await page.waitForTimeout(1500); console.log('test:', await page.locator('section:has-text("Wireless printing") .muted').last().textContent());
 await page.goto(O + '/plugin/kidprint/#/'); await page.waitForSelector('.hero');
-await page.click('text=Gear Ratio Machine'); await page.waitForSelector('.designer canvas'); await page.waitForTimeout(800);
+await page.click('.card.tpl:has-text("Gear Ratio Machine")'); await page.waitForSelector('.designer canvas'); await page.waitForTimeout(800);
 await page.click('text=Print it!'); await page.waitForSelector('button.go:has-text("print file")', { timeout: 20000 });
 await page.click('button.go:has-text("print file")'); await page.waitForSelector('text=Save for SD card', { timeout: 120000 });
 console.log('stray object text:', await page.locator('text=[object').count());
