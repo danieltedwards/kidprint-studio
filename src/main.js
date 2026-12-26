@@ -261,9 +261,22 @@ async function printerPage() {
       h('p', {}, 'Want to print without the SD card and watch with a camera? Build the ', h('a', { href: '#/learn/pi' }, 'Raspberry Pi printer helper'), ' together!')));
     return null;
   }
-  const cam = h('img', { class: 'cam', src: OP.webcamUrl(op), alt: 'Printer camera', onerror: (e) => { e.target.replaceWith(h('div', { class: 'cam none' }, '📷 No camera found')); } });
+  const cam = h('img', { class: 'cam', src: OP.webcamUrl(op), alt: 'Printer camera', title: 'Tap for a big view', onerror: (e) => { camWrap.replaceWith(h('div', { class: 'cam none' }, '📷 No camera found')); } });
+  // Big view: real full screen where the browser allows it (computers, Android); on iPad a full-window view.
+  const camWrap = h('div', { class: 'cam-wrap' }, cam, h('button', { class: 'btn small cam-big', onclick: (e) => { e.stopPropagation(); toggleBig(); } }, '⛶ Big view'));
+  function toggleBig() {
+    const big = !camWrap.classList.contains('big');
+    camWrap.classList.toggle('big', big);
+    camWrap.querySelector('.cam-big').textContent = big ? '✕ Close' : '⛶ Big view';
+    if (big && camWrap.requestFullscreen) camWrap.requestFullscreen().catch(() => {});
+    else if (!big && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  const onFs = () => { if (!document.fullscreenElement && camWrap.classList.contains('big')) toggleBig(); };
+  document.addEventListener('fullscreenchange', onFs);
+  cam.addEventListener('click', toggleBig);
   const info = h('div', { class: 'panel' }, 'Connecting…');
-  box.append(h('div', { class: 'printer-grid' }, cam, info));
+  const estimates = (await S.getKV('printEstimates')) || {};
+  box.append(h('div', { class: 'printer-grid' }, camWrap, info));
   let stop = false, timer = 0;
   async function tick() {
     if (stop) return;
@@ -271,12 +284,16 @@ async function printerPage() {
       const [p, j] = await Promise.all([OP.printer(op).catch(() => null), OP.job(op)]);
       const t = p?.temperature || {};
       const prog = j.progress?.completion || 0;
-      const left = j.progress?.printTimeLeft;
+      // OctoPrint's own guess is way off at the start, so use KidPrint's slicer estimate until it has real data.
+      const ours = estimates[j.job?.file?.name];
+      let left = j.progress?.printTimeLeft;
+      if (ours && (prog < 10 || !left)) left = Math.max(0, ours * 60 * (1 - prog / 100));
       info.replaceChildren(
         h('h2', {}, j.state || 'Unknown'),
         j.job?.file?.name ? h('p', {}, '📄 ', j.job.file.name) : '',
         h('div', { class: 'progress big' }, h('div', { class: 'fill', style: { width: prog.toFixed(1) + '%' } })),
-        h('p', {}, `${prog.toFixed(0)}% done` + (left ? ` · about ${Math.round(left / 60)} min left` : '')),
+        h('p', {}, `${prog.toFixed(0)}% done` + (left ? ` · about ${left >= 3600 ? Math.floor(left / 3600) + ' h ' : ''}${Math.round(left % 3600 / 60)} min left` : '')),
+        /Printing/.test(j.state || '') && (t.tool0?.target ?? 0) > 0 && (t.tool0?.target ?? 0) < 170 ? h('p', { class: 'muted small' }, '🔎 Warming up and checking the bed is level. The nozzle heats up the rest of the way after that.') : '',
         h('div', { class: 'stats' },
           h('div', { class: 'stat' }, h('div', { class: 'ico' }, '🔥'), h('b', {}, `${Math.round(t.tool0?.actual ?? 0)}°C`), h('small', {}, `nozzle (target ${Math.round(t.tool0?.target ?? 0)}°C)`)),
           h('div', { class: 'stat' }, h('div', { class: 'ico' }, '🟫'), h('b', {}, `${Math.round(t.bed?.actual ?? 0)}°C`), h('small', {}, `bed (target ${Math.round(t.bed?.target ?? 0)}°C)`))),
@@ -291,7 +308,7 @@ async function printerPage() {
     timer = setTimeout(tick, 3000);
   }
   tick();
-  return () => { stop = true; clearTimeout(timer); cam.src = ''; };
+  return () => { stop = true; clearTimeout(timer); cam.src = ''; document.removeEventListener('fullscreenchange', onFs); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
 }
 
 // ---------- 3D support check ----------

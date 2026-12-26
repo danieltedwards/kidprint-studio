@@ -194,10 +194,13 @@ export async function openPrint(root, project, nav, sliceInWorker) {
 
   async function send(fname, start) {
     try {
+      const est = (await getKV('printEstimates')) || {}; est[fname] = result.stats.minutes;
+      const keys = Object.keys(est); if (keys.length > 60) delete est[keys[0]];
+      setKV('printEstimates', est);
       const gcode = pick ? `M117 Load ${colorName(pick)} plastic\n` + result.gcode : result.gcode;
       if (needsHandoff(op)) {
         const meshes = {};
-        const sending = sendViaPi(op, { fname, gcode, start, apiKey: op.apiKey || '', project: structuredClone(project), meshes });
+        const sending = sendViaPi(op, { fname, gcode, start, minutes: result.stats.minutes, apiKey: op.apiKey || '', project: structuredClone(project), meshes });
         toast('Opening KidPrint on the Pi…');
         // imported/picture parts travel with the project (filled in while the Pi tab loads)
         for (const o of project.objects) if (o.type === 'mesh' && !meshes[o.params.meshId]) { const m = await getMesh(o.params.meshId); if (m) meshes[o.params.meshId] = m; }

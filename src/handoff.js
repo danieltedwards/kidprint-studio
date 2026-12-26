@@ -55,8 +55,10 @@ export function receivePage(app, nav) {
         await S.saveProject(d.project);
       }
       msg.textContent = 'Sending it to the printer…';
-      const fname = String(d.fname || 'kidprint.gcode').replace(/[^\w. -]/g, '_').slice(0, 80);
-      const r = await OP.upload(cfg, fname.endsWith('.gcode') ? fname : fname + '.gcode', String(d.gcode || ''), !!d.start);
+      let fname = String(d.fname || 'kidprint.gcode').replace(/[^\w. -]/g, '_').slice(0, 80);
+      if (!fname.endsWith('.gcode')) fname += '.gcode';
+      if (Number.isFinite(+d.minutes)) { const est = (await S.getKV('printEstimates')) || {}; est[fname] = +d.minutes; await S.setKV('printEstimates', est); }
+      const r = await OP.upload(cfg, fname, String(d.gcode || ''), !!d.start);
       const notStarted = !!d.start && r.effectivePrint === false;
       reply({ ok: true, notStarted });
       msg.textContent = notStarted ? '✅ Sent, but the printer isn\u2019t connected. Connect it on the Printer page, then press print.' : d.start ? '🎉 Printing!' : '✅ Sent! Start it from the Printer page.';
