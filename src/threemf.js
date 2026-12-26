@@ -1,0 +1,138 @@
+// 3MF import. A .3mf is a zip with XML inside: 3D/3dmodel.model lists objects (triangle meshes, or
+// "components" that point at other objects, sometimes in other files inside the zip, as Bambu Studio and
+// OrcaSlicer do) and a build list of the parts to print with their placement. Slicer settings for other
+// printers are ignored. Returns { parts: [{ name, verts, tris, color }] } in millimetres, placed as in the file.
+import { COLORS } from './templates.js';
+
+// ---------- tiny zip reader (stored or deflated entries) ----------
+async function unzip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('not a zip');
+  const count = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+  const files = new Map();
+  for (let k = 0; k < count; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+    files.set(name.replace(/^\//, '').toLowerCase(), { method, csize, off, name });
+    p += 46 + nlen + xlen + clen;
+  }
+  return {
+    names: [...files.values()].map(f => f.name),
+    async text(name) {
+      const f = files.get(name.replace(/^\//, '').toLowerCase()); if (!f) return null;
+      const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
+      const data = u8.subarray(start, start + f.csize);
+      if (f.method === 0) return new TextDecoder().decode(data);
+      if (f.method !== 8) throw new Error('unsupported zip compression');
+      const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+      return new TextDecoder().decode(out);
+    },
+  };
+}
+
+const UNITS = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
+// 3MF transforms: "m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32", points are row vectors (p * M).
+const IDENT = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+const parseT = (s) => { const v = (s || '').trim().split(/\s+/).map(Number); return v.length === 12 && v.every(Number.isFinite) ? v : IDENT; };
+const mul = (a, b) => { // a then b
+  const r = new Array(12);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  for (let j = 0; j < 3; j++) r[9 + j] = a[9] * b[j] + a[10] * b[3 + j] + a[11] * b[6 + j] + b[9 + j];
+  return r;
+};
+const childrenNamed = (el, name) => [...el.children].filter(c => c.localName === name);
+const deep = (el, name) => [...el.getElementsByTagNameNS('*', name)];
+
+export async function parse3MF(buf) {
+  const zip = await unzip(buf);
+  const docs = new Map(); // path -> { doc, unit }
+  const load = async (path) => {
+    path = path.replace(/^\//, '');
+    if (docs.has(path.toLowerCase())) return docs.get(path.toLowerCase());
+    const xml = await zip.text(path); if (xml == null) return null;
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) throw new Error('bad model file');
+    const model = doc.documentElement;
+    const entry = { doc, unit: UNITS[model.getAttribute('unit') || 'millimeter'] || 1, objects: new Map(), colors: new Map() };
+    for (const o of deep(model, 'object')) entry.objects.set(o.getAttribute('id'), o);
+    // colors from basematerials / colorgroup, keyed "id:index"
+    for (const g of deep(model, 'basematerials')) childrenNamed(g, 'base').forEach((b, i) => entry.colors.set(g.getAttribute('id') + ':' + i, b.getAttribute('displaycolor')));
+    for (const g of deep(model, 'colorgroup')) childrenNamed(g, 'color').forEach((b, i) => entry.colors.set(g.getAttribute('id') + ':' + i, b.getAttribute('color')));
+    docs.set(path.toLowerCase(), entry);
+    return entry;
+  };
+  // the main model file is named in _rels/.rels (usually 3D/3dmodel.model)
+  let main = '3D/3dmodel.model';
+  const rels = await zip.text('_rels/.rels');
+  if (rels) { const m = rels.match(/Target="([^"]+\.model)"/i); if (m) main = m[1]; }
+  const root = await load(main);
+  if (!root) throw new Error('no 3D model inside');
+
+  // Bambu/Orca: extruder per object and filament colors live in Metadata files
+  const extruderOf = new Map(); let filamentColors = [];
+  try {
+    const ms = await zip.text('Metadata/model_settings.config');
+    if (ms) {
+      const d = new DOMParser().parseFromString(ms, 'application/xml');
+      for (const o of d.getElementsByTagName('object')) { const ex = [...o.children].find(c => c.getAttribute('key') === 'extruder'); if (ex) extruderOf.set(o.getAttribute('id'), +ex.getAttribute('value')); }
+    }
+    const ps = await zip.text('Metadata/project_settings.config');
+    if (ps) { const j = JSON.parse(ps); if (Array.isArray(j.filament_colour)) filamentColors = j.filament_colour; }
+  } catch { /* colors are optional */ }
+
+  const parts = [];
+  async function emit(entry, objId, T, name, color, depth) {
+    if (depth > 8) return;
+    const o = entry.objects.get(objId); if (!o) return;
+    name = o.getAttribute('name') || name;
+    const pid = o.getAttribute('pid'), pindex = o.getAttribute('pindex') || '0';
+    if (pid && entry.colors.has(pid + ':' + pindex)) color = entry.colors.get(pid + ':' + pindex);
+    const mesh = childrenNamed(o, 'mesh')[0];
+    if (mesh) {
+      const vs = deep(mesh, 'vertex'), ts = deep(mesh, 'triangle');
+      if (!vs.length || !ts.length) return;
+      const s = entry.unit, verts = new Float32Array(vs.length * 3);
+      vs.forEach((v, i) => {
+        const x = +v.getAttribute('x') * s, y = +v.getAttribute('y') * s, z = +v.getAttribute('z') * s;
+        verts[i * 3] = x * T[0] + y * T[3] + z * T[6] + T[9]; verts[i * 3 + 1] = x * T[1] + y * T[4] + z * T[7] + T[10]; verts[i * 3 + 2] = x * T[2] + y * T[5] + z * T[8] + T[11];
+      });
+      const tris = new Uint32Array(ts.length * 3);
+      ts.forEach((t, i) => { tris[i * 3] = +t.getAttribute('v1'); tris[i * 3 + 1] = +t.getAttribute('v2'); tris[i * 3 + 2] = +t.getAttribute('v3'); });
+      const det = T[0] * (T[4] * T[8] - T[5] * T[7]) - T[1] * (T[3] * T[8] - T[5] * T[6]) + T[2] * (T[3] * T[7] - T[4] * T[6]);
+      if (det < 0) for (let i = 0; i < tris.length; i += 3) { const a = tris[i + 1]; tris[i + 1] = tris[i + 2]; tris[i + 2] = a; } // mirrored: keep normals outward
+      parts.push({ name, verts, tris, color });
+      return;
+    }
+    const comps = deep(o, 'component');
+    for (const c of comps) {
+      const path = c.getAttributeNS('http://schemas.microsoft.com/3dmanufacturing/production/2015/06', 'path') || c.getAttribute('p:path');
+      const target = path ? await load(path) : entry;
+      if (!target) continue;
+      // positions in a component are in the target file's units; the transform's translation is in the parent's
+      await emit(target, c.getAttribute('objectid'), mul(parseT(c.getAttribute('transform')), T), name, color, depth + 1);
+    }
+  }
+  const items = deep(root.doc.documentElement, 'item');
+  for (const it of items) {
+    const id = it.getAttribute('objectid');
+    const ex = extruderOf.get(id);
+    const color = ex && filamentColors[ex - 1] ? filamentColors[ex - 1] : null;
+    const T = parseT(it.getAttribute('transform')).map((v, i) => (i >= 9 ? v * root.unit : v));
+    await emit(root, id, T, 'Part', color, 0);
+  }
+  if (!parts.length) throw new Error('no printable parts inside');
+  return { parts };
+}
+
+// Nearest KidPrint color for a "#RRGGBB(AA)" from the file.
+export function nearestColor(hex, fallback) {
+  const m = /^#?([0-9a-f]{6})/i.exec(hex || ''); if (!m) return fallback;
+  const c = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
+  let best = fallback, bd = Infinity;
+  for (const k of COLORS) { const q = [1, 3, 5].map(i => parseInt(k.slice(i, i + 2), 16)); const d = (q[0] - c[0]) ** 2 * 2 + (q[1] - c[1]) ** 2 * 4 + (q[2] - c[2]) ** 2 * 3; if (d < bd) { bd = d; best = k; } }
+  return best;
+}

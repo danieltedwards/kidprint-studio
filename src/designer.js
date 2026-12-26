@@ -6,7 +6,7 @@ import { shapeSolid, objectBounds, newObject, combine, layPiecesFlat } from './s
 import { TEMPLATES, COLORS } from './templates.js';
 import { h, toast, ask, modal } from './ui.js';
 import { saveProject, saveMesh, getMesh } from './store.js';
-import { parseSTL } from './stl.js';
+import { readModelFile, partsToObjects } from './librarypage.js';
 
 const PALETTE = ['box', 'cylinder', 'cone', 'sphere', 'dome', 'torus', 'tube', 'wedge', 'pyramid', 'star', 'heart', 'text', 'gear'];
 
@@ -54,7 +54,7 @@ export async function openDesigner(root, project, nav) {
     h('div', { class: 'pal-title' }, 'Add a shape'),
     h('div', { class: 'pal-grid' }, PALETTE.map(t => h('button', { class: 'pal', title: SHAPES[t].name, onclick: () => add(t) }, h('span', { class: 'pal-ico' }, SHAPES[t].icon), h('span', {}, SHAPES[t].name)))),
     h('button', { class: 'pal wide', onclick: () => add('box', true) }, h('span', { class: 'pal-ico' }, '🕳️'), h('span', {}, 'Hole')),
-    h('label', { class: 'pal wide file' }, h('span', { class: 'pal-ico' }, '📥'), h('span', {}, 'Import STL'), h('input', { type: 'file', onchange: importSTL })),
+    h('label', { class: 'pal wide file' }, h('span', { class: 'pal-ico' }, '📥'), h('span', {}, 'Import STL/3MF'), h('input', { type: 'file', onchange: importSTL })),
   );
   root.replaceChildren(
     h(designerEl, {},
@@ -190,14 +190,20 @@ export async function openDesigner(root, project, nav) {
   }
   async function importSTL(e) {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-    if (!/\.stl$/i.test(f.name)) { toast('Pick a file that ends in .stl', 'bad'); return; }
+    if (!/\.(stl|3mf)$/i.test(f.name)) { toast('Pick a file that ends in .stl or .3mf', 'bad'); return; }
     try {
-      const m = parseSTL(await f.arrayBuffer());
-      const id = 'm' + Date.now().toString(36);
-      meshes[id] = m; await saveMesh(id, m);
-      add('mesh', false, { name: f.name.replace(/\.stl$/i, ''), params: { meshId: id, scale: 100 } });
-      toast('Imported ' + f.name);
-    } catch (err) { console.error(err); delete meshes[e.target.dataset?.id]; toast('Sorry, that STL file could not be opened. It might have gaps in it.', 'bad'); }
+      const parts = await readModelFile(f);
+      const objs = await partsToObjects(parts, f.name.replace(/\.(stl|3mf)$/i, ''));
+      for (const o of objs) meshes[o.params.meshId] = await getMesh(o.params.meshId);
+      commit(() => {
+        if (objs.length === 1 || objs[0].placeMe) for (const o of objs) { delete o.placeMe; placeInFreeSpot(o); project.objects.push(o); }
+        else { // keep the parts together, as a group, in a free spot
+          for (const o of objs) project.objects.push(o);
+        }
+        selected = objs[0].id;
+      });
+      toast('Imported ' + f.name + (objs.length > 1 ? ` (${objs.length} parts)` : ''));
+    } catch (err) { console.error(err); toast('Sorry, that file could not be opened.', 'bad'); }
   }
   function select(id, quiet) {
     selected = id;

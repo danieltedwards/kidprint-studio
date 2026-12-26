@@ -43,7 +43,7 @@ export async function openAI(root, nav, projectId) {
     'Realistic, detailed things (characters, helmets, animals, vehicles) need a real 3D model. Find one made by other makers, then bring it in:',
     h('div', { class: 'row', style: { marginTop: '8px', gap: '8px', flexWrap: 'wrap' } },
       h('button', { class: 'btn small', onclick: () => nav('#/library') }, '🔎 Find designs'),
-      h('button', { class: 'btn small ghost', onclick: () => importToNewProject(nav) }, '📥 Import STL')));
+      h('button', { class: 'btn small ghost', onclick: () => importToNewProject(nav) }, '📥 Import STL / 3MF')));
 
   root.replaceChildren(h('div', { class: 'ai-page' },
     h('header', { class: 'bar' },

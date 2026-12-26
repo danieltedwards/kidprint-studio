@@ -2,6 +2,8 @@
 // downloaded .stl back with Import STL. Neither site offers an open way for apps to show results inside.
 import { newObject } from './scene.js';
 import { parseSTL } from './stl.js';
+import { parse3MF, nearestColor } from './threemf.js';
+import { COLORS } from './templates.js';
 import { h, toast, ask } from './ui.js';
 import * as S from './store.js';
 
@@ -26,28 +28,59 @@ export async function openLibrary(root, nav, topbar) {
       h('p', { class: 'muted' }, 'These are big websites where lots of people share designs, so look together with a grown-up. Find a model you like, press Download, and pick the .stl file.')),
     h('div', { class: 'panel' }, h('h2', {}, 'Got the file?'),
       h('p', { class: 'muted' }, 'Bring it into KidPrint. On the iPad, downloads are in Files → Downloads.'),
-      h('button', { class: 'btn big go', onclick: () => importToNewProject(nav) }, '📥 Import STL'))));
+      h('button', { class: 'btn big go', onclick: () => importToNewProject(nav) }, '📥 Import STL / 3MF'))));
   setTimeout(() => search.focus(), 50);
   return null;
 }
 
-// Pick an .stl file, ask for a project name, and open it in the designer.
+// Read an .stl or .3mf file into mesh parts: [{ name, verts, tris, color }] (positions as in the file).
+export async function readModelFile(f) {
+  const buf = await f.arrayBuffer();
+  if (/\.3mf$/i.test(f.name)) {
+    const { parts } = await parse3MF(buf);
+    return parts.map((p, i) => ({ ...p, color: nearestColor(p.color, COLORS[i % 8]) }));
+  }
+  const m = parseSTL(buf); if (!m.tris.length) throw new Error('empty');
+  return [{ name: f.name.replace(/\.stl$/i, ''), verts: m.verts, tris: m.tris, color: COLORS[0] }];
+}
+
+// Turn parts into designer objects. If they fit on the bed together, keep how the file arranged them
+// (centred, resting on the bed); otherwise (e.g. several print plates) each goes to a free spot.
+export async function partsToObjects(parts, baseName) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const boxes = parts.map(p => { const l = [Infinity, Infinity, Infinity], u = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < p.verts.length; i += 3) for (let k = 0; k < 3; k++) { const v = p.verts[i + k]; if (v < l[k]) l[k] = v; if (v > u[k]) u[k] = v; } for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], l[k]); hi[k] = Math.max(hi[k], u[k]); } return [l, u]; });
+  const fits = hi[0] - lo[0] <= 210 && hi[1] - lo[1] <= 210;
+  const off = [-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]];
+  const objects = [];
+  for (const [i, p] of parts.entries()) {
+    const id = 'm' + Date.now().toString(36) + i;
+    await S.saveMesh(id, { verts: p.verts, tris: p.tris });
+    const [l, u] = boxes[i];
+    const o = newObject('mesh', { name: (parts.length > 1 ? p.name || baseName + ' ' + (i + 1) : baseName).slice(0, 30), color: p.color, params: { meshId: id, scale: 100 },
+      pos: [0, 1, 2].map(k => +((l[k] + u[k]) / 2 + off[k]).toFixed(3)) });
+    if (!fits) o.placeMe = true;
+    objects.push(o);
+  }
+  return objects;
+}
+
+const MODEL_RE = /\.(stl|3mf)$/i;
+// Pick an .stl or .3mf file, ask for a project name, and open it in the designer.
 export function importToNewProject(nav) {
   const input = h('input', { type: 'file', style: { display: 'none' } }); // no accept filter: iPadOS greys out .stl files with one
   input.addEventListener('change', async () => {
     const f = input.files[0]; input.remove(); if (!f) return;
-    if (!/\.stl$/i.test(f.name)) { toast('Pick a file that ends in .stl', 'bad'); return; }
-    let m;
-    try { m = parseSTL(await f.arrayBuffer()); if (!m.tris.length) throw new Error('empty'); }
-    catch (e) { console.error(e); toast('Sorry, that STL file could not be opened.', 'bad'); return; }
-    const guess = f.name.replace(/\.stl$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 40) || 'My model';
+    if (!MODEL_RE.test(f.name)) { toast('Pick a file that ends in .stl or .3mf', 'bad'); return; }
+    let parts;
+    try { parts = await readModelFile(f); }
+    catch (e) { console.error(e); toast('Sorry, that file could not be opened.', 'bad'); return; }
+    const guess = f.name.replace(MODEL_RE, '').replace(/[_-]+/g, ' ').trim().slice(0, 40) || 'My model';
     const name = await ask('Name your project', 'Project name', guess);
     if (name == null) return;
-    const id = 'm' + Date.now().toString(36);
-    await S.saveMesh(id, m);
-    const o = newObject('mesh', { name: guess, params: { meshId: id, scale: 100 } }); o.placeMe = true;
-    const p = { id: 'p' + Date.now().toString(36), name: name.trim() || guess, template: null, objects: [o], created: Date.now() };
+    const objects = await partsToObjects(parts, guess);
+    const p = { id: 'p' + Date.now().toString(36), name: name.trim() || guess, template: null, objects, created: Date.now() };
     await S.saveProject(p);
+    if (parts.length > 1) toast(`Imported ${parts.length} parts`);
     nav('#/design/' + p.id);
   });
   document.body.append(input); input.click();
