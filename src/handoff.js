@@ -56,9 +56,10 @@ export function receivePage(app, nav) {
       }
       msg.textContent = 'Sending it to the printer…';
       const fname = String(d.fname || 'kidprint.gcode').replace(/[^\w. -]/g, '_').slice(0, 80);
-      await OP.upload(cfg, fname.endsWith('.gcode') ? fname : fname + '.gcode', String(d.gcode || ''), !!d.start);
-      reply({ ok: true });
-      msg.textContent = d.start ? '🎉 Printing!' : '✅ Sent! Start it from the Printer page.';
+      const r = await OP.upload(cfg, fname.endsWith('.gcode') ? fname : fname + '.gcode', String(d.gcode || ''), !!d.start);
+      const notStarted = !!d.start && r.effectivePrint === false;
+      reply({ ok: true, notStarted });
+      msg.textContent = notStarted ? '✅ Sent, but the printer isn\u2019t connected. Connect it on the Printer page, then press print.' : d.start ? '🎉 Printing!' : '✅ Sent! Start it from the Printer page.';
       setTimeout(() => nav('#/printer'), 900);
     } catch (err) {
       console.error(err);

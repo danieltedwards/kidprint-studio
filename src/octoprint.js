@@ -7,8 +7,10 @@ export function base(cfg) {
   return u;
 }
 async function call(cfg, path, opts = {}) {
-  const r = await fetch(base(cfg) + path, { ...opts, headers: { 'X-Api-Key': cfg.apiKey, ...(opts.headers || {}) } });
-  if (!r.ok) throw new Error(`OctoPrint said ${r.status} ${r.statusText}`);
+  // credentials: 'omit' - if a grown-up is logged in to OctoPrint in this browser, sending its login cookie
+  // along with the API key makes OctoPrint reject the request ("CSRF validation failed", 400).
+  const r = await fetch(base(cfg) + path, { ...opts, credentials: 'omit', headers: { 'X-Api-Key': cfg.apiKey, ...(opts.headers || {}) } });
+  if (!r.ok) { let why = ''; try { why = (await r.json()).error || ''; } catch { /* not JSON */ } throw new Error(`OctoPrint said ${r.status} ${r.statusText}${why ? ' (' + why + ')' : ''}`); }
   const t = await r.text(); return t ? JSON.parse(t) : {};
 }
 export const version = (cfg) => call(cfg, '/api/version');

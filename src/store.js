@@ -33,7 +33,7 @@ const piBase = () => location.origin + location.pathname.replace(/\/plugin\/kidp
 async function piKey() { const op = await getKV('octoprint'); return op && op.apiKey; }
 async function pi(path, opts = {}) {
   const key = await piKey(); if (!onPi || !key) return null;
-  const r = await fetch(piBase() + path, { ...opts, headers: { 'X-Api-Key': key, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+  const r = await fetch(piBase() + path, { ...opts, credentials: 'omit', headers: { 'X-Api-Key': key, 'Content-Type': 'application/json', ...(opts.headers || {}) } });
   if (!r.ok) throw new Error('Pi said ' + r.status);
   return r.json();
 }

@@ -173,7 +173,7 @@ export async function openPrint(root, project, nav, sliceInWorker) {
       : '';
     panel.replaceChildren(
       h('h3', {}, errs.length ? '⚠️ Almost ready' : '🎉 Ready to print!'),
-      result.warnings.map(w => h('div', { class: 'warn-box ' + w.level }, w.text)),
+      ...result.warnings.map(w => h('div', { class: 'warn-box ' + w.level }, w.text)),
       h('div', { class: 'stats' },
         stat('⏱', st.minutes >= 60 ? `${Math.floor(st.minutes / 60)} h ${st.minutes % 60} min` : `${st.minutes} min`, 'print time'),
         stat('🧵', `${st.meters} m`, `of plastic (${st.grams} g)`),
@@ -201,10 +201,11 @@ export async function openPrint(root, project, nav, sliceInWorker) {
         toast('Opening KidPrint on the Pi…');
         // imported/picture parts travel with the project (filled in while the Pi tab loads)
         for (const o of project.objects) if (o.type === 'mesh' && !meshes[o.params.meshId]) { const m = await getMesh(o.params.meshId); if (m) meshes[o.params.meshId] = m; }
-        await sending;
+        const r = await sending; if (start && r.notStarted) { if (pick) markPrinted(); toast('Sent! But the printer isn\u2019t connected, so it didn\u2019t start. Connect it on the Printer page, then press print.', 'bad'); return; }
       } else {
         toast('Sending to the printer…');
-        await OP.upload(op, fname, gcode, start);
+        const r = await OP.upload(op, fname, gcode, start);
+        if (start && r.effectivePrint === false) { if (pick) markPrinted(); toast('Sent! But the printer isn\u2019t connected, so it didn\u2019t start. Connect it on the Printer page, then press print.', 'bad'); nav('#/printer'); return; }
       }
       if (pick) { project.printedColors[pick] = Date.now(); await saveProject(project); }
       toast(start ? 'Printing! 🎉 Watch it on the Printer page.' : 'Sent! Start it from the Printer page.', 'good');
