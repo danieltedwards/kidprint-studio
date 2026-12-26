@@ -192,7 +192,7 @@ export async function openDesigner(root, project, nav) {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     if (!/\.(stl|3mf)$/i.test(f.name)) { toast('Pick a file that ends in .stl or .3mf', 'bad'); return; }
     try {
-      const parts = await readModelFile(f);
+      const parts = await readModelFile(f); if (!parts) return;
       const objs = await partsToObjects(parts, f.name.replace(/\.(stl|3mf)$/i, ''));
       for (const o of objs) meshes[o.params.meshId] = await getMesh(o.params.meshId);
       commit(() => {

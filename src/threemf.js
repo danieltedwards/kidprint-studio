@@ -22,15 +22,15 @@ async function unzip(buf) {
   }
   return {
     names: [...files.values()].map(f => f.name),
-    async text(name) {
+    async bytes(name) {
       const f = files.get(name.replace(/^\//, '').toLowerCase()); if (!f) return null;
       const start = f.off + 30 + dv.getUint16(f.off + 26, true) + dv.getUint16(f.off + 28, true);
       const data = u8.subarray(start, start + f.csize);
-      if (f.method === 0) return new TextDecoder().decode(data);
+      if (f.method === 0) return data;
       if (f.method !== 8) throw new Error('unsupported zip compression');
-      const out = await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
-      return new TextDecoder().decode(out);
+      return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
     },
+    async text(name) { const b = await this.bytes(name); return b == null ? null : new TextDecoder().decode(b); },
   };
 }
 
@@ -77,18 +77,33 @@ export async function parse3MF(buf) {
   if (!root) throw new Error('no 3D model inside');
 
   // Bambu/Orca: extruder per object and filament colors live in Metadata files
-  const extruderOf = new Map(); let filamentColors = [];
+  // Bambu/Orca also keep each part's own extruder (a multi-color model is one object made of parts) and
+  // which print plate each object sits on.
+  const extruderOf = new Map(), partExtruder = new Map(), plateOf = new Map(), plates = []; let filamentColors = [];
+  const meta = (el, key) => { const m = [...el.children].find(c => c.tagName === 'metadata' && c.getAttribute('key') === key); return m ? m.getAttribute('value') : null; };
   try {
     const ms = await zip.text('Metadata/model_settings.config');
     if (ms) {
       const d = new DOMParser().parseFromString(ms, 'application/xml');
-      for (const o of d.getElementsByTagName('object')) { const ex = [...o.children].find(c => c.getAttribute('key') === 'extruder'); if (ex) extruderOf.set(o.getAttribute('id'), +ex.getAttribute('value')); }
+      for (const o of d.getElementsByTagName('object')) {
+        const id = o.getAttribute('id'), ex = meta(o, 'extruder'); if (ex) extruderOf.set(id, +ex);
+        const pe = new Map(); for (const pt of [...o.children].filter(c => c.tagName === 'part')) { const e = meta(pt, 'extruder'); if (e) pe.set(pt.getAttribute('id'), +e); }
+        partExtruder.set(id, pe);
+      }
+      for (const pl of d.getElementsByTagName('plate')) {
+        const pid = meta(pl, 'plater_id') || String(plates.length + 1);
+        const thumb = meta(pl, 'thumbnail_file');
+        const plate = { id: pid, name: meta(pl, 'plater_name') || '', thumb: thumb ? await zip.bytes(thumb.replace(/\.png$/i, '_small.png')).then(b => b || zip.bytes(thumb)) : null };
+        plates.push(plate);
+        for (const mi of pl.getElementsByTagName('model_instance')) { const oid = meta(mi, 'object_id'); if (oid) plateOf.set(oid, plate); }
+      }
     }
     const ps = await zip.text('Metadata/project_settings.config');
     if (ps) { const j = JSON.parse(ps); if (Array.isArray(j.filament_colour)) filamentColors = j.filament_colour; }
   } catch { /* colors are optional */ }
 
   const parts = [];
+  let current = null; // { group, plate, partColors } of the build item being read
   async function emit(entry, objId, T, name, color, depth) {
     if (depth > 8) return;
     const o = entry.objects.get(objId); if (!o) return;
@@ -111,7 +126,7 @@ export async function parse3MF(buf) {
       const tris = Uint32Array.from(traw);
       const det = T[0] * (T[4] * T[8] - T[5] * T[7]) - T[1] * (T[3] * T[8] - T[5] * T[6]) + T[2] * (T[3] * T[7] - T[4] * T[6]);
       if (det < 0) for (let i = 0; i < tris.length; i += 3) { const a = tris[i + 1]; tris[i + 1] = tris[i + 2]; tris[i + 2] = a; } // mirrored: keep normals outward
-      parts.push({ name, verts, tris, color });
+      parts.push({ name, verts, tris, color, group: current.group, plate: current.plate });
       return;
     }
     const comps = deep(o, 'component');
@@ -120,19 +135,23 @@ export async function parse3MF(buf) {
       const target = path ? await load(path) : entry;
       if (!target) continue;
       // positions in a component are in the target file's units; the transform's translation is in the parent's
-      await emit(target, c.getAttribute('objectid'), mul(parseT(c.getAttribute('transform')), T), name, color, depth + 1);
+      let cc = color;
+      if (depth === 0 && current.partColors) { const e = current.partColors.get(c.getAttribute('objectid')); if (e && filamentColors[e - 1]) cc = filamentColors[e - 1]; }
+      await emit(target, c.getAttribute('objectid'), mul(parseT(c.getAttribute('transform')), T), name, cc, depth + 1);
     }
   }
   const items = deep(root.doc.documentElement, 'item');
-  for (const it of items) {
+  for (const [gi, it] of items.entries()) {
     const id = it.getAttribute('objectid');
+    if (it.getAttribute('printable') === '0') continue;
+    current = { group: gi, plate: plateOf.get(id) || null, partColors: partExtruder.get(id) || null };
     const ex = extruderOf.get(id);
     const color = ex && filamentColors[ex - 1] ? filamentColors[ex - 1] : null;
     const T = parseT(it.getAttribute('transform')).map((v, i) => (i >= 9 ? v * root.unit : v));
     await emit(root, id, T, 'Part', color, 0);
   }
   if (!parts.length) throw new Error('no printable parts inside');
-  return { parts };
+  return { parts, plates: plates.filter(pl => parts.some(p => p.plate === pl)) };
 }
 
 // Nearest KidPrint color for a "#RRGGBB(AA)" from the file.
@@ -140,6 +159,7 @@ export function nearestColor(hex, fallback) {
   const m = /^#?([0-9a-f]{6})/i.exec(hex || ''); if (!m) return fallback;
   const c = [0, 2, 4].map(i => parseInt(m[1].slice(i, i + 2), 16));
   let best = fallback, bd = Infinity;
-  for (const k of COLORS) { const q = [1, 3, 5].map(i => parseInt(k.slice(i, i + 2), 16)); const d = (q[0] - c[0]) ** 2 * 2 + (q[1] - c[1]) ** 2 * 4 + (q[2] - c[2]) ** 2 * 3; if (d < bd) { bd = d; best = k; } }
+  const colorful = Math.max(...c) - Math.min(...c) > 60; // browns, tans, pinks: pick a real color, not white or gray
+  for (const k of COLORS) { if (colorful && (k === '#ffffff' || k === '#555b66')) continue; const q = [1, 3, 5].map(i => parseInt(k.slice(i, i + 2), 16)); const d = (q[0] - c[0]) ** 2 * 2 + (q[1] - c[1]) ** 2 * 4 + (q[2] - c[2]) ** 2 * 3; if (d < bd) { bd = d; best = k; } }
   return best;
 }

@@ -254,3 +254,7 @@ code { background: #eef2fa; padding: 1px 6px; border-radius: 6px; }
 .printer-grid:not(:has(.cam.none)) { grid-template-columns: 2.2fr 1fr; }
 @media (max-width: 900px) { .printer-grid:not(:has(.cam.none)) { grid-template-columns: minmax(0, 1fr); } }
 .page:has(.printer-grid) { max-width: 1500px; }
+.plate-pick { display: grid; gap: 10px; margin-bottom: 10px; }
+.plate-btn { display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px 12px; }
+.plate-btn img { width: 72px; height: 72px; object-fit: contain; background: #f1f5f9; border-radius: 10px; }
+.plate-btn small { display: block; opacity: .7; font-weight: normal; }

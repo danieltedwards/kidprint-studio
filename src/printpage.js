@@ -44,7 +44,10 @@ export async function openPrint(root, project, nav, sliceInWorker) {
 
   // One color at a time: the printer has one spool, so each color can be its own print.
   const colors = [...new Set(project.objects.filter(o => !o.hole).map(o => o.color))];
-  const multi = colors.length > 1;
+  // Colors that are parts of one joined model (a multi-color 3MF made for a multi-spool printer) can't
+  // be printed color by color: the pieces would not go back together. Print those all together.
+  const joined = project.objects.some(o => o.joined && project.objects.some(q => q.joined === o.joined && q.color !== o.color));
+  const multi = colors.length > 1 && !joined;
   project.printedColors ||= {};
   const oneSpool = ((await getKV('colorsAtOnce')) || 1) === 1;
   // null = everything. With one spool, start on the first color that isn't printed yet.
@@ -75,6 +78,8 @@ export async function openPrint(root, project, nav, sliceInWorker) {
   }
   const nextColor = () => colors.find(c => c !== pick && !project.printedColors[c]);
   function colorPicker() {
+    if (joined) return h('div', { class: 'color-pick' }, h('h4', {}, 'One color'),
+      h('p', { class: 'muted' }, 'This model was made for a printer that uses several colors at once. Its colored bits are joined together, so on our printer it prints all in one color. Pick your favorite spool!'));
     if (!multi) return '';
     const count = (c) => project.objects.filter(o => !o.hole && o.color === c).length;
     const done = colors.filter(c => project.printedColors[c]).length;
