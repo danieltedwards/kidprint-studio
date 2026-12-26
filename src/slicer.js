@@ -221,10 +221,25 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
     const xyGap = 0.7, minArea = 1.5;
     const over = new Array(n).fill(null);
     for (let i = 1; i < n; i++) {
-      const g = sections[i - 1].offset(lh * 1.2, 'Round', 2); const o = sections[i].subtract(g); g.delete();
-      if (o.area() > 1) over[i] = o; else o.delete();
+      if (zs[i] < 1.2) continue; // rounded bottom edges right at the bed print fine without help
+      const g = sections[i - 1].offset(lh * 1.2, 'Round', 2); const o0 = sections[i].subtract(g); g.delete();
+      const o1 = o0.offset(-0.15, 'Round', 2); o0.delete(); let o = o1.offset(0.15, 'Round', 2); o1.delete(); // drop hairline slivers
+      // A brand-new island (nothing at all under it, e.g. the round tip of a hat) needs support however small it starts.
+      for (const isl of sections[i].decompose()) {
+        const t = isl.intersect(sections[i - 1]); const touching = t.area() > 0.01; t.delete();
+        if (!touching) { const wide = isl.offset(1.0, 'Round', 2); const u = o.add(wide); o.delete(); wide.delete(); o = u; }
+        isl.delete();
+      }
+      if (o.area() > 0.05) over[i] = o; else o.delete();
     }
-    const clean = (c) => { const parts = c.decompose(); c.delete(); const big = parts.filter(q => q.area() >= minArea); parts.filter(q => q.area() < minArea).forEach(q => q.delete()); if (!big.length) return null; const u = CrossSection.union(big); big.forEach(q => q.delete()); const sm = u.simplify(0.05); u.delete(); return sm; };
+    // Tiny bits of support are made wider (so the column can stand up) instead of being dropped.
+    const clean = (c) => {
+      const parts = c.decompose(); c.delete();
+      const keep2 = [];
+      for (const q of parts) { if (q.area() < 0.02) { q.delete(); continue; } if (q.area() < minArea) { keep2.push(q.offset(0.9, 'Round', 2)); q.delete(); } else keep2.push(q); }
+      if (!keep2.length) return null;
+      const u = CrossSection.union(keep2); keep2.forEach(q => q.delete()); const sm = u.simplify(0.05); u.delete(); return sm;
+    };
     for (let i = n - 3; i >= 0; i--) {
       const parts = [support[i + 1], over[i + 2]].filter(Boolean);
       if (!parts.length) continue;
@@ -232,12 +247,28 @@ export function slice(wasm, mesh, userSettings = {}, onProgress = () => {}) {
       const g = sections[i].offset(xyGap, 'Round', 2); let t = need.subtract(g); g.delete(); need.delete();
       if (i > 0) { const g2 = sections[i - 1].offset(xyGap, 'Round', 2); const t2 = t.subtract(g2); g2.delete(); t.delete(); t = t2; }
       support[i] = clean(t);
+      if (support[i]) { const g3 = sections[i].offset(xyGap * 0.6, 'Round', 2); const t3 = support[i].subtract(g3); g3.delete(); support[i].delete(); support[i] = t3.area() > 0.02 ? t3 : (t3.delete(), null); }
       if (support[i] && over[i + 2]) { const f = support[i].intersect(over[i + 2]); if (f.area() > 0.5) iface[i] = f; else f.delete(); }
       if (support[i]) supportLayers++;
     }
     over.forEach(o => o && o.delete());
   }
-  if (overhangLayers > 0 && supportLayers > 0) warnings.push({ level: 'warn', text: `Some parts hang over air, so the printer will build thin breakaway supports under them (like scaffolding). When the print is done, a grown-up can snap or peel them off with pliers.` });
+  // Every island must have the model or support under it (support stops one layer short, so look two down).
+  let unheld = 0;
+  for (let i = 1; i < n; i++) {
+    const under = [sections[i - 1], support[i - 1], i > 1 ? support[i - 2] : null, i > 1 ? sections[i - 2] : null].filter(Boolean);
+    const below = CrossSection.union(under); const g = below.offset(w * 1.5, 'Round', 2); below.delete();
+    for (const isl of sections[i].decompose()) { const t = isl.intersect(g); if (t.area() < 0.01 && isl.area() > 0.3) unheld++; t.delete(); isl.delete(); }
+    g.delete();
+  }
+  if (unheld) warnings.push({ level: 'error', text: `${unheld} small part${unheld > 1 ? 's start' : ' starts'} in mid-air with nothing under it. Make it touch the rest of the design or turn on Supports.` });
+  // Pieces that never join the rest: supports hold them up, but they fall off when the supports come away.
+  { const pieces = man.decompose(); const boxes = pieces.map(q => q.boundingBox());
+    const near = (a, b) => [0, 1, 2].every(k => a.min[k] <= b.max[k] + 0.3 && b.min[k] <= a.max[k] + 0.3);
+    const loose = boxes.filter((b, i) => b.min[2] > firstH && pieces[i].volume() > 1 && !boxes.some((o, j) => j !== i && near(b, o) && o.min[2] < b.min[2])).length;
+    pieces.forEach(q => q.delete());
+    if (loose) warnings.push({ level: 'warn', text: `${loose === 1 ? 'One piece doesn\u2019t' : loose + ' pieces don\u2019t'} touch the rest of the design. ${loose === 1 ? 'It' : 'They'} will print on supports, but come loose when the supports are snapped off. In the designer, slide ${loose === 1 ? 'it' : 'them'} so ${loose === 1 ? 'it overlaps' : 'they overlap'} the body, or glue ${loose === 1 ? 'it' : 'them'} on after.` }); }
+  if (supportLayers > 0) warnings.push({ level: 'warn', text: `Some parts hang over air, so the printer will build thin breakaway supports under them (like scaffolding). When the print is done, a grown-up can snap or peel them off with pliers.` });
   else if (overhangLayers > 0) warnings.push({ level: floatingArea > 400 ? 'error' : 'warn', text: `Some parts hang over air on ${overhangLayers} layer${overhangLayers > 1 ? 's' : ''}. The printer can't print on nothing! Turn on Supports, turn it so a flat side is down, or add a block underneath to hold it up.` });
   if (sections[0].isEmpty() || sections[0].area() < 1) warnings.push({ level: 'error', text: 'Nothing touches the bed! Use "Drop to floor" so your design sits on the build plate.' });
   else if (sections[0].area() < 25 && size[2] > 15) warnings.push({ level: 'warn', text: 'Only a tiny part touches the bed, so it might fall over. Try turning on "Brim" to give it a wider foot.' });
