@@ -48,3 +48,10 @@ export async function upload(cfg, name, gcode, startPrint) {
   return call(cfg, '/api/files/local', { method: 'POST', body: fd });
 }
 export const webcamUrl = (cfg) => base(cfg) + '/webcam/?action=stream';
+// Read-only extras for the grown-up details panel.
+export const get = (cfg, path) => call(cfg, path);
+export async function fileBytes(cfg, path) {
+  const r = await fetch(base(cfg) + '/downloads/files/local/' + path.split('/').map(encodeURIComponent).join('/'), { credentials: 'omit', headers: { 'X-Api-Key': cfg.apiKey } });
+  if (!r.ok) throw new Error('download ' + r.status);
+  return new Uint8Array(await r.arrayBuffer());
+}

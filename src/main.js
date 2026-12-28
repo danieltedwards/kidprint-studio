@@ -1,3 +1,4 @@
+import { detailsPanel } from './details.js';
 import { openGcode } from './gcodepage.js';
 import './style.css';
 import Module from 'manifold-3d/manifold.js';
@@ -278,7 +279,8 @@ async function printerPage() {
   cam.addEventListener('click', toggleBig);
   const info = h('div', { class: 'panel' }, 'Connecting…');
   const estimates = (await S.getKV('printEstimates')) || {};
-  box.append(h('div', { class: 'printer-grid' }, camWrap, info));
+  const details = await detailsPanel(op);
+  box.append(h('div', { class: 'printer-grid' }, camWrap, info), details.el);
   let stop = false, timer = 0;
   async function tick() {
     if (stop) return;
@@ -307,6 +309,7 @@ async function printerPage() {
     } catch (e) {
       info.replaceChildren(h('h2', {}, '😴 Can\u2019t reach the printer helper'), h('p', { class: 'muted' }, 'Is the Raspberry Pi turned on and on the same Wi-Fi? (' + e.message + ')'));
     }
+    details.refresh();
     timer = setTimeout(tick, 3000);
   }
   tick();

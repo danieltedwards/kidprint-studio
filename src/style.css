@@ -258,3 +258,9 @@ code { background: #eef2fa; padding: 1px 6px; border-radius: 6px; }
 .plate-btn { display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px 12px; }
 .plate-btn img { width: 72px; height: 72px; object-fit: contain; background: #f1f5f9; border-radius: 10px; }
 .plate-btn small { display: block; opacity: .7; font-weight: normal; }
+.details-panel { margin-top: 16px; } .details-panel > summary { cursor: pointer; font-weight: 800; font-size: 1.1rem; }
+.details-body h3 { margin: 18px 0 6px; }
+table.kv { border-collapse: collapse; width: 100%; } table.kv th { text-align: left; color: var(--muted); font-weight: 600; padding: 3px 12px 3px 0; width: 38%; vertical-align: top; } table.kv td { padding: 3px 0; }
+table.grid-table { border-collapse: collapse; width: 100%; font-size: .92rem; } .grid-table th, .grid-table td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #e2e8f0; } .grid-table th { color: var(--muted); }
+.details-body { overflow-x: auto; }
+.temp-chart { width: 100%; height: auto; background: #f8fafc; border-radius: 10px; margin-top: 6px; }
